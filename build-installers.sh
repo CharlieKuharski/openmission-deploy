@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build both downloads using the policy exported by the matching OM release.
+# Build the platform downloads using the policy exported by the matching OM release.
 set -euo pipefail
 bundle=$(cd "${1:?Pass the extracted OpenMission release directory}" && pwd)
 cd "$(dirname "$0")"
@@ -36,5 +36,12 @@ for policy in "$scratch/zip-policy.json" "$res/model-policy.json"; do cmp "$scra
 for envfile in "$scratch/zip.env" "$res/release.env"; do
     cmp .env.example "$envfile"
 done
+# Ship the exact archive produced by the release workflow, with a stable asset name.
+tar -xzf "$bundle.tar.gz" -C "$scratch"
+diff -qr "$bundle" "$scratch/openmission-$release"
+mkdir -p release-build
+cp "$bundle.tar.gz" release-build/OpenMission-Linux.tar.gz
+cp macos/build/OpenMission.dmg windows/build/OpenMission-Windows-x64.zip release-build/
+(cd release-build && shasum -a 256 OpenMission.dmg OpenMission-Windows-x64.zip OpenMission-Linux.tar.gz > SHA256SUMS)
 printf 'Verified OM %s, API %s, both installers, policy SHA-256 ' "$release" "$image"
 shasum -a 256 model-policy.json | cut -d ' ' -f 1

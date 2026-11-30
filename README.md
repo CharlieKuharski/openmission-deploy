@@ -393,8 +393,8 @@ OpenMission is being expanded beyond the public technical preview. Planned futur
 
 The deployment is available under the [Apache License 2.0](LICENSE).
 
-## Building both installers
+## Building the release downloads
 
-From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh /path/to/extracted/openmission-VERSION`. Use the bundle from the matching OM release. This imports its model policy, tests the packaged Windows launcher and Mac setup logic, builds the DMG and ZIP, and checks the release version and policy bytes against the API image and both packaged installers. The canonical policy lives in OpenMission at `internal/server/model-policy.json`.
+From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh /path/to/extracted/openmission-VERSION`. Keep the original tar.gz beside its extracted directory. Use the bundle from the matching OM release. This imports its model policy, tests the packaged Windows launcher and Mac setup logic, builds the DMG and ZIP, and checks the release version and policy bytes against the API image and both packaged installers. The canonical policy lives in OpenMission at `internal/server/model-policy.json`.
 
-The verified files are `macos/build/OpenMission.dmg` and `windows/build/OpenMission-Windows-x64.zip`. Before publishing, test a clean install and a restart with saved choices on an Apple Silicon Mac and a Windows 11 x64 PC. Build and launch a small project and verify a Task changes the running app on each platform.
+Upload the three platform files and SHA256SUMS from `release-build/`. Before publishing, test a clean install and a restart with saved choices on an Apple Silicon Mac and a Windows 11 x64 PC. Build and launch a small project and verify a Task changes the running app on each platform.

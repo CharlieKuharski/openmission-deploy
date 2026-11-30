@@ -8,3 +8,5 @@ compose.override.yaml
 compose.*.local.yaml
 
 macos/build/
+
+/release-build/
