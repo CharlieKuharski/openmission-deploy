@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+env_file="$root/.env"
+cd "$root"
+probe="$root/host-profile.sh"
+# Source checkout and extracted release use the same helper.
+if [[ ! -f $probe ]]; then probe="$root/release/host-profile.sh"; fi
+
+usage() {
+  cat <<'EOF'
+Usage: ./openmission install (Linux release bundle)
+       ./openmission setup [--show]
+       ./openmission start
+       ./openmission stop
+       ./openmission status
+       ./openmission doctor
+EOF
+}
+
+compose() {
+  if [ ! -f "$env_file" ]; then
+    echo "Missing .env. Run: cp .env.example .env" >&2
+    exit 1
+  fi
+  docker compose --project-directory "$root" --env-file "$env_file" -f "$root/compose.yaml" "$@"
+}
+
+# Start writes through the service user so the correct volume and permissions
+# also apply to custom data mounts and existing Linux installations.
+save_running_profile() {
+  compose exec -T api sh -ec '
+    file=$(mktemp /data/.host-profile.XXXXXX)
+    trap "rm -f $file" EXIT
+    cat > "$file"
+    test -s "$file"
+    mv "$file" /data/host-capabilities.json
+  '
+}
+
+refresh_report() {
+  local api=""
+  if [[ -f $env_file ]] && command -v docker >/dev/null; then
+    api=$(compose ps --status running -q api 2>/dev/null || true)
+  fi
+  if [[ -n $api && $(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$api" 2>/dev/null) == "$root" ]]; then
+    local json
+    json=$(bash "$probe" "$root")
+    save_running_profile <<< "$json"
+    if [[ ${1:-} == --show ]]; then printf '%s\n' "$json"; else echo "Hardware report written to /data/host-capabilities.json"; fi
+    return
+  fi
+  local dir="${OPENMISSION_DATA_ROOT:-$root/data}"
+  if [[ -z ${OPENMISSION_DATA_ROOT:-} && -f $env_file ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENMISSION_DATA_ROOT[[:space:]]*=' "$env_file"; then
+    local resolved
+    resolved=$(compose config --environment | sed -n 's/^OPENMISSION_DATA_ROOT=//p')
+    dir=${resolved:-$root/data}
+  fi
+  mkdir -p "$dir"
+  report="$dir/host-capabilities.json"
+  local tmp
+  tmp=$(mktemp "$dir/.host-profile.XXXXXX")
+  if bash "$probe" "$root" > "$tmp" && mv -f "$tmp" "$report"; then
+    if [[ ${1:-} == --show ]]; then cat "$report"; else echo "Hardware report written to $report"; fi
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
+install_linux() {
+  [[ $(uname -s) == Linux && -f "$root/.env.example" ]] || {
+    echo "Run install inside the extracted Linux release bundle." >&2
+    return 1
+  }
+  docker info >/dev/null || { echo "Start Docker Engine and grant your user access to its socket." >&2; return 1; }
+  docker compose version >/dev/null || { echo "Install the Docker Compose v2 plugin." >&2; return 1; }
+  if [[ ! -e $env_file ]]; then
+    (umask 077; set -C; cat "$root/.env.example" > "$env_file")
+  fi
+  if [[ -z ${OPENMISSION_DOCKER_GID:-} ]] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENMISSION_DOCKER_GID=' "$env_file"; then
+    local gid
+    gid=$(stat -c %g /var/run/docker.sock) || { echo "Check that Docker exposes /var/run/docker.sock." >&2; return 1; }
+    printf '\nOPENMISSION_DOCKER_GID=%s\n' "$gid" >> "$env_file"
+  fi
+  compose run --rm --no-deps --entrypoint sh api -ec '
+    wget -T 10 -qO /dev/null "${OPENMISSION_OLLAMA_BASE_URL%/}/models" || {
+      echo "Cannot reach Ollama from Docker. Check OPENMISSION_OLLAMA_BASE_URL in .env and allow the Docker network to reach the Ollama listener." >&2
+      exit 1
+    }'
+  compose run --rm --no-deps --user 0 api /app/openmission-api prepare-runtime
+  "$root/openmission" start
+  local address
+  address=$(compose port ui 8080)
+  echo "OpenMission is ready at http://$address"
+}
+
+command=${1:-}
+case "$command" in
+  install) install_linux ;;
+  setup)
+    refresh_report "${2:-}"
+    ;;
+  start)
+    compose up -d --wait
+    if profile=$(bash "$probe" "$root"); then
+      if ! save_running_profile <<< "$profile"; then echo "Warning: could not save the hardware profile." >&2; fi
+    else
+      echo "Warning: hardware collection failed. Keeping any previous profile." >&2
+    fi
+    ;;
+  stop) compose down ;;
+  status) compose ps ;;
+  doctor)
+    refresh_report
+    compose config --quiet
+    compose ps
+    ;;
+  -h|--help|help|'') usage ;;
+  *) usage >&2; exit 2 ;;
+esac

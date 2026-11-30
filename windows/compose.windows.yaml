@@ -1,0 +1,9 @@
+# Outer mounts use the distro paths. Nested Docker commands need the source
+# path reported by the daemon, which can differ on Docker Desktop with WSL.
+services:
+  api:
+    environment:
+      OPENMISSION_HOST_WORKSPACE_ROOT: ${OM_DAEMON_WORKSPACE:?workspace probe required}
+  hermes-gateway:
+    environment:
+      OPENMISSION_HOST_WORKSPACE_ROOT: ${OM_DAEMON_WORKSPACE:?workspace probe required}

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "models": [
+    {"legacy":true,"tag":"hermes3:70b","roles":["thinking"],"downloadGB":40,"workingSetGiB":48,"quality":"high"},
+    {"legacy":true,"tag":"qwen3-coder-next:latest","roles":["coding"],"downloadGB":52,"workingSetGiB":52,"quality":"high"},
+    {"tag":"hermes3:3b","roles":["thinking"],"downloadGB":2,"workingSetGiB":3,"quality":"compact"},
+    {"tag":"qwen3.5:4b","roles":["thinking","coding"],"downloadGB":4,"workingSetGiB":5,"quality":"compact"},
+    {"tag":"qwen3.5:9b","roles":["thinking","coding"],"downloadGB":7.6,"workingSetGiB":9,"quality":"standard"},
+    {"legacy":true,"tag":"hermes3:8b","roles":["thinking"],"downloadGB":4.7,"workingSetGiB":8,"quality":"standard"},
+    {"legacy":true,"tag":"qwen3-coder:30b","roles":["coding"],"downloadGB":19,"workingSetGiB":24,"quality":"standard"},
+    {"tag":"qwen3-coder-next:q4_K_M","roles":["coding"],"downloadGB":52,"workingSetGiB":60,"quality":"high"},
+    {"tag":"qwen3-coder-next:q8_0","roles":["coding"],"downloadGB":85,"workingSetGiB":96,"quality":"high"}
+  ],
+  "unified": [
+    {"minGiB":0,"thinking":"hermes3:3b","coding":""},
+    {"minGiB":16,"thinking":"qwen3.5:4b","coding":"qwen3.5:4b"},
+    {"minGiB":24,"thinking":"qwen3.5:9b","coding":"qwen3.5:9b"},
+    {"minGiB":32,"thinking":"hermes3:8b","coding":"qwen3-coder:30b"},
+    {"minGiB":96,"thinking":"hermes3:8b","coding":"qwen3-coder-next:q4_K_M"},
+    {"minGiB":128,"thinking":"hermes3:8b","coding":"qwen3-coder-next:q8_0"}
+  ],
+  "dedicated": [
+    {"minGiB":0,"thinking":"","coding":""},
+    {"minGiB":6,"thinking":"qwen3.5:4b","coding":"qwen3.5:4b"},
+    {"minGiB":11,"thinking":"qwen3.5:9b","coding":"qwen3.5:9b"},
+    {"minGiB":28,"thinking":"hermes3:8b","coding":"qwen3-coder:30b"},
+    {"minGiB":64,"thinking":"hermes3:8b","coding":"qwen3-coder-next:q4_K_M"},
+    {"minGiB":112,"thinking":"hermes3:8b","coding":"qwen3-coder-next:q8_0"}
+  ]
+}
