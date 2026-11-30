@@ -9,7 +9,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/volume/OpenMission.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/searxng"
 res="$app/Contents/Resources"
-cp compose.yaml NOTICE LICENSE "$res/"
+cp host-profile.sh model-policy.json compose.yaml NOTICE LICENSE "$res/"
 cp .env.example "$res/release.env"
 cp searxng/settings.yml "$res/searxng/"
 cp macos/Info.plist "$app/Contents/"

@@ -26,7 +26,10 @@ final class Launcher: ObservableObject {
     @Published var customizing = false
     @Published var retryingSetup = false
     @Published var downloading: Prerequisite?
-    let memory: Int
+    private(set) var policy: ModelPolicy?
+    @Published var hardwareWarning: String?
+    private var profile: HostProfile?
+    private(set) var memory: Int?
     let deployment: Deployment
     private var docker: LocalDocker?
     private var destination: URL?
@@ -35,8 +38,7 @@ final class Launcher: ObservableObject {
     private let ollama = LocalAPI(base: URL(string: "http://127.0.0.1:11434")!)
 
     init() {
-        memory = Int(ProcessInfo.processInfo.physicalMemory / (1 << 30))
-        pair = .recommended(memoryGiB: memory)
+        pair = ModelPair(thinkingModel: "", codingModel: "")
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         deployment = Deployment(root: support.appendingPathComponent("OpenMission"), resources: Bundle.main.resourceURL!)
     }
@@ -45,6 +47,19 @@ final class Launcher: ObservableObject {
         guard !didLaunch else { return }
         didLaunch = true
         await check()
+    }
+
+    func collectProfile() async {
+        let disk = FileManager.default.fileExists(atPath: deployment.root.path) ? deployment.root : FileManager.default.homeDirectoryForCurrentUser
+        profile = try? await HostProfile.collect(resources: deployment.resources, disk: disk)
+        memory = profile?.memoryGiB
+        hardwareWarning = nil
+        if profile == nil {
+            hardwareWarning = "Hardware collection failed. Any previous profile was kept."
+            if let saved = try? Data(contentsOf: deployment.root.appendingPathComponent("data/host-capabilities.json")) {
+                memory = (try? HostProfile(saved))?.memoryGiB
+            }
+        }
     }
 
     func check() async {
@@ -67,6 +82,8 @@ final class Launcher: ObservableObject {
                         if ui.name == deployment.name && ui.directory == deployment.root.path {
                             let settings: ModelSettings = try await LocalAPI(base: url).request("api/settings/models")
                             if !settings.setupCompleted || FileManager.default.fileExists(atPath: deployment.pending.path) { continue }
+                            await collectProfile()
+                            hardwareWarning = await deployment.refreshProfile(docker, profile: profile)
                         }
                         open(url)
                         return
@@ -88,12 +105,16 @@ final class Launcher: ObservableObject {
                 page = .prerequisites
                 return
             }
+            await collectProfile()
+            policy = try ModelPolicy.load(from: deployment.resources)
             if let previous = try deployment.choice() {
                 pair = previous
             } else if FileManager.default.fileExists(atPath: deployment.root.appendingPathComponent(".runtime-prepared").path) {
                 page = .resume
                 return
-            }
+            } else if let policy, let memory {
+                pair = policy.recommended(memoryGiB: memory)
+            } else { pair = ModelPair(thinkingModel: "", codingModel: "") }
             customizing = pair.codingModel.isEmpty
             message = ""
             page = .models
@@ -140,7 +161,7 @@ final class Launcher: ObservableObject {
         do {
             let selection = resuming ? nil : try pair.normalized()
             let missing = selection?.missing(from: installed) ?? []
-            let bytes = missing.compactMap { ModelPair.sizes[$0] }.reduce(0,+) * 1_000_000_000
+            let bytes = missing.compactMap { policy?.downloadSize($0) }.reduce(0,+) * 1_000_000_000
             // Ollama can store models on a separate volume; its own pull reports disk errors there.
             if bytes > 0, let home = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
                let free = home.volumeAvailableCapacityForImportantUsage, Double(free) < bytes {
@@ -158,7 +179,7 @@ final class Launcher: ObservableObject {
             else { throw SetupError("Another installation appeared. Check again to open it.") }
             if !containers.contains(where: { $0.name == deployment.name }) { try deployment.checkAvailablePorts() }
             if let selection { try deployment.initialize(selection) }
-            try await deployment.start(docker) { line in Task { @MainActor in self.message = line } }
+            hardwareWarning = try await deployment.start(docker, profile: profile) { line in Task { @MainActor in self.message = line } }
             if let selection {
                 message = "Checking selected models…"
                 try await LocalAPI(base: deployment.ui).configure(selection) { self.message = $0 }
@@ -180,6 +201,7 @@ struct LauncherView: View {
                 Text("OpenMission").font(.largeTitle.weight(.semibold))
             }
             Divider()
+            if let warning = state.hardwareWarning { Text(warning).foregroundStyle(.secondary) }
             switch state.page {
             case .checking, .working:
                 ProgressView().controlSize(.small)
@@ -199,8 +221,8 @@ struct LauncherView: View {
                 }
                 Text(state.message).foregroundStyle(.secondary).textSelection(.enabled)
             case .models:
-                Text("Models for your \(state.memory) GB Mac").font(.title2)
-                if state.memory < 16 { Text("Memory is limited for builds. Choose a coding model explicitly to continue.") }
+                Text(state.memory.map { "Models for your \($0) GB Mac" } ?? "Choose models for your Mac").font(.title2)
+                if let memory = state.memory, state.policy?.recommended(memoryGiB: memory).codingModel.isEmpty == true { Text("Memory is limited for builds. Choose a coding model explicitly to continue.") }
                 if state.customizing {
                     LabeledContent("Thinking") { TextField("Ollama model tag", text: $state.pair.thinkingModel) }
                     LabeledContent("Coding") { TextField("Ollama model tag", text: $state.pair.codingModel) }
@@ -212,7 +234,7 @@ struct LauncherView: View {
                 }
                 if let pair = try? state.pair.normalized() {
                     ForEach(pair.unique, id: \.self) { tag in
-                        let size = ModelPair.sizes[tag].map { "About \($0.formatted()) GB to download" } ?? "Download size unknown"
+                        let size = state.policy?.downloadSize(tag).map { "About \($0.formatted()) GB to download" } ?? "Download size unknown"
                         Text("\(tag) · \(state.installed.contains(tag) ? "Installed" : size)").font(.callout).foregroundStyle(.secondary)
                     }
                 }

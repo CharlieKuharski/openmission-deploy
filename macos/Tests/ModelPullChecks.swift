@@ -32,7 +32,7 @@ func verifyModelPulls() async throws {
     let session = URLSession(configuration: config)
     defer { session.finishTasksAndInvalidate() }
     let api = LocalAPI(base: URL(string: "http://localhost")!, session: session)
-    let pair = ModelPair.recommended(memoryGiB: 16)
+    let pair = try ModelPolicy.load(from: URL(fileURLWithPath: ".")).recommended(memoryGiB: 16)
     let path = "/api/settings/models", pull = path + "/pull"
     let settings = #"{"status":"ready","models":[],"defaults":{"thinkingModel":"","codingModel":""},"setupCompleted":false}"#
     let saved = #"{"status":"ready","models":[{"name":"qwen3.5:4b"}],"defaults":{"thinkingModel":"qwen3.5:4b","codingModel":"qwen3.5:4b"},"setupCompleted":true}"#

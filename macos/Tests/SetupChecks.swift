@@ -11,21 +11,35 @@ enum SetupChecks {
     }
 
     static func run() async throws {
+        let policy = try ModelPolicy.load(from: URL(fileURLWithPath: "."))
         for (size, t, c) in [(8,"hermes3:3b",""), (15,"hermes3:3b",""),
             (16,"qwen3.5:4b","qwen3.5:4b"), (23,"qwen3.5:4b","qwen3.5:4b"),
             (24,"qwen3.5:9b","qwen3.5:9b"), (31,"qwen3.5:9b","qwen3.5:9b"),
             (32,"hermes3:8b","qwen3-coder:30b"), (95,"hermes3:8b","qwen3-coder:30b"),
             (96,"hermes3:8b","qwen3-coder-next:q4_K_M"), (127,"hermes3:8b","qwen3-coder-next:q4_K_M"),
             (128,"hermes3:8b","qwen3-coder-next:q8_0"), (192,"hermes3:8b","qwen3-coder-next:q8_0")] {
-            let pair = ModelPair.recommended(memoryGiB: size)
+            let pair = policy.recommended(memoryGiB: size)
             precondition(pair.thinkingModel == t && pair.codingModel == c)
             precondition((try? pair.normalized()) != nil || size < 16)
         }
         let pair = try ModelPair(thinkingModel: " custom ", codingModel: "custom:latest").normalized()
         precondition(pair.unique == ["custom:latest"])
         precondition(pair.missing(from: ["custom:latest"]).isEmpty)
-        let two = ModelPair.recommended(memoryGiB: 48)
+        let two = policy.recommended(memoryGiB: 48)
         precondition(two.missing(from: [two.codingModel]) == [two.thinkingModel])
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let resources = fixture.appendingPathComponent("release")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try Data("OPENMISSION_VERSION=new\n".utf8).write(to: resources.appendingPathComponent("release.env"))
+        try Data("services: {}\n".utf8).write(to: resources.appendingPathComponent("compose.yaml"))
+        let original = "OPENMISSION_VERSION=old\nOPENMISSION_CHAT_MODEL=custom:tag\nHERMES_API_KEY=keep\n"
+        let env = fixture.appendingPathComponent(".env")
+        try Data(original.utf8).write(to: env)
+        try Deployment(root: fixture, resources: resources).updateStoppedRelease()
+        let updated = try String(contentsOf: env, encoding: .utf8)
+        precondition(updated == original.replacingOccurrences(of: "=old", with: "=new"))
         try await verifyModelPulls()
         print("Memory tiers, custom tags, shared downloads, installed models and pull recovery passed.")
         // Optional integration harness. The caller owns the disposable root, ports and Compose project.
@@ -53,8 +67,22 @@ enum SetupChecks {
         precondition(before == after)
         try Data(test.name.utf8).write(to: root.appendingPathComponent("smoke-project"))
         do {
-            try await test.start(docker) { print($0) }
+            let profile = try await HostProfile.collect(resources: test.resources, disk: root)
+            if let warning = try await test.start(docker, profile: profile, progress: { print($0) }) { throw SetupError(warning) }
             let api = LocalAPI(base: test.ui)
+            struct ProposedRole: Decodable { let recommendedModel: String? }
+            struct Recommendation: Decodable { let thinking, coding: ProposedRole }
+            struct Hardware: Decodable { let os: String; let memoryBytes: UInt64 }
+            struct Snapshot: Decodable { let host: Hardware }
+            struct Report: Decodable { let recommendations: Recommendation; let hostCapabilities: Snapshot }
+            let report: Report = try await api.request("api/settings/models")
+            let memory = ProcessInfo.processInfo.physicalMemory
+            let expected = policy.recommended(memoryGiB: Int(memory / (1 << 30)))
+            guard report.hostCapabilities.host.os == "darwin", report.hostCapabilities.host.memoryBytes == memory,
+                  report.recommendations.thinking.recommendedModel ?? "" == expected.thinkingModel,
+                  report.recommendations.coding.recommendedModel ?? "" == expected.codingModel else {
+                throw SetupError("Installed API recommendations do not match the Mac launcher.")
+            }
             try await api.configure(choice) { print($0) }
             try test.finish()
             let persisted: ModelSettings = try await api.request("api/settings/models")
@@ -63,7 +91,10 @@ enum SetupChecks {
                 try await verifyStoryAndBuild(api: LocalAPI(base: URL(string: "http://127.0.0.1:\(test.ports[1])")!), choice: choice)
             }
             try await test.compose(docker, ["stop"])
-            try await test.start(docker) { _ in }
+            let retryWarning = try await test.start(docker, profile: nil, progress: { _ in })
+            precondition(retryWarning != nil)
+            let recovered: Report = try await api.request("api/settings/models")
+            precondition(recovered.hostCapabilities.host.memoryBytes == memory)
             let restarted: ModelSettings = try await api.request("api/settings/models")
             guard restarted.setupCompleted, restarted.defaults == choice else { throw SetupError("Model settings lost on restart") }
             print("Isolated stack, restart and persisted role selection passed.")

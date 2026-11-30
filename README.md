@@ -58,6 +58,12 @@ OpenMission turns a business need into one connected, testable delivery chain:
 
 ## ⚡ Get Started
 
+Testing Windows 11 x64? [Download the Windows test ZIP](https://github.com/CharlieKuharski/openmission-deploy/releases/latest/download/OpenMission-Windows-x64.zip) and follow the [Windows setup guide](windows/README.md).
+
+### Install on Linux
+
+[Download OpenMission for Linux](https://github.com/CharlieKuharski/openmission-deploy/releases/latest/download/OpenMission-Linux.tar.gz). Extract the archive, open its directory, and run `./openmission install`. Install Docker Engine with Compose v2 and configure Ollama to accept connections from the Docker network first. Use the same directory when rerunning setup to retain your settings and projects.
+
 ### Install on an Apple Silicon Mac with the DMG
 
 1. **[Download OpenMission for Mac (Apple Silicon)](https://github.com/CharlieKuharski/openmission-deploy/releases/latest/download/OpenMission.dmg)**. Open the disk image, drag **OpenMission** to **Applications**, then open it. The launcher requires macOS 14 or later.
@@ -104,10 +110,10 @@ ollama pull qwen3-coder:30b
 
 ### 3. Download and start OpenMission
 
-Clone the immutable RC21 deployment:
+Use the deployment checkout for the release you are installing:
 
 ```bash
-git clone --branch v0.0.24 --depth 1 https://github.com/CharlieKuharski/openmission-deploy.git openmission
+git clone https://github.com/CharlieKuharski/openmission-deploy.git openmission
 
 cd openmission
 cp .env.example .env
@@ -134,8 +140,10 @@ For a fresh installation, prepare storage and start the deployment:
 ```bash
 docker compose --env-file .env pull
 docker compose --env-file .env run --rm --no-deps --user 0 api /app/openmission-api prepare-runtime
-docker compose --env-file .env up -d --wait
+./openmission start
 ```
+
+The launcher refreshes host hardware on each start. A Docker-only restart reuses the saved profile.
 
 On a fresh Mac, run the [container connection checks](#macos-check-docker-and-ollama-from-the-containers) below before building your first project. Container health alone does not verify access to Ollama or the Docker engine used for generated applications.
 
@@ -181,13 +189,13 @@ These recommendations use the models and sizes published in [Ollama's library](h
 
 **Coding:** Use Qwen3.5 on smaller machines, Qwen3-Coder 30B for dedicated agentic coding, and Qwen3-Coder-Next on larger machines.
 
-On Apple Silicon, use total unified memory to choose a row. With a discrete GPU, use **GPU VRAM** for model fit and reserve separate system RAM for the OS, Docker, builds, and browsers. Actual memory use varies with context length and the number of loaded models.
+The table shows Apple Silicon unified-memory tiers. The Windows launcher uses separate dedicated GPU memory tiers. A PC with 12 GiB of dedicated VRAM starts with Qwen3.5 9B for both roles. RAM and Docker capacity describe build headroom. Actual memory use varies with context length and the number of loaded models.
 
-| Unified memory / GPU VRAM tier | Thinking model | Coding model | Guidance |
+| Apple unified memory tier | Thinking model | Coding model | Guidance |
 | --- | --- | --- | --- |
 | Below 16 GB | `hermes3:3b` | — | Lightweight planning; the complete local build workflow needs more headroom on a shared-memory machine. |
-| 16–23 GB | `hermes3:3b` | `qwen3.5:4b` | Compact pair for smaller projects. Load models sequentially to conserve memory. |
-| 24–31 GB | `hermes3:8b` | `qwen3.5:9b` | More capacity for planning and coding while leaving room for application services. |
+| 16–23 GB | `qwen3.5:4b` | `qwen3.5:4b` | One compact model for both roles. |
+| 24–31 GB | `qwen3.5:9b` | `qwen3.5:9b` | One shared model for planning and coding. |
 | 32–47 GB | `hermes3:8b` | `qwen3-coder:30b` | Dedicated coding model; load models sequentially and watch context memory. |
 | 48–63 GB | `hermes3:8b` | `qwen3-coder:30b` | Recommended starting pair for a 48 GB Mac. |
 | 64–95 GB | `hermes3:8b` | `qwen3-coder:30b` | Extra headroom for longer context, builds, and browsers. |
@@ -278,7 +286,7 @@ tar -czf "openmission-backup-$(date +%Y%m%d).tar.gz" workspace data
 
 ## Update OpenMission
 
-Deployment release `v0.0.24` installs OpenMission `0.1.0` for the API, UI, and Hermes images.
+Deployment release `v0.1.1` installs OpenMission `0.1.1` for the API, UI, and Hermes images.
 
 The deployment tag selects the installer. The three images use the matching OpenMission source revision.
 
@@ -300,8 +308,8 @@ On Linux, set `OPENMISSION_DOCKER_GID` as shown in the installation steps before
 To move to a newer tested release:
 
 ```bash
-DEPLOY_RELEASE=v0.0.24
-NEW_VERSION=0.1.0
+DEPLOY_RELEASE=v0.1.1
+NEW_VERSION=0.1.1
 
 git fetch --tags
 git switch --detach "${DEPLOY_RELEASE}"
@@ -384,3 +392,9 @@ OpenMission is being expanded beyond the public technical preview. Planned futur
 ## License
 
 The deployment is available under the [Apache License 2.0](LICENSE).
+
+## Building the release downloads
+
+From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh /path/to/extracted/openmission-VERSION`. Keep the original tar.gz beside its extracted directory. Use the bundle from the matching OM release. This imports its model policy, tests the packaged Windows launcher and Mac setup logic, builds the DMG and ZIP, and checks the release version and policy bytes against the API image and both packaged installers. The canonical policy lives in OpenMission at `internal/server/model-policy.json`.
+
+Upload the three platform files and SHA256SUMS from `release-build/`. Before publishing, test a clean install and a restart with saved choices on an Apple Silicon Mac and a Windows 11 x64 PC. Build and launch a small project and verify a Task changes the running app on each platform.

@@ -154,11 +154,13 @@ struct Deployment {
                                  at: root, env: env, timeout: 3600, update: update)
     }
 
-    func start(_ docker: LocalDocker, progress: @escaping @Sendable (String) -> Void) async throws {
+    func start(_ docker: LocalDocker, profile: HostProfile?, progress: @escaping @Sendable (String) -> Void) async throws -> String? {
         let prepared = root.appendingPathComponent(".runtime-prepared")
+        let stacks = try await docker.stacks()
+        let active = stacks.contains { $0.name == name && $0.state == "running" }
+        if !active { try updateStoppedRelease() }
         if !fm.fileExists(atPath: prepared.path) {
-            let existing = try await docker.stacks()
-            guard !existing.contains(where: { $0.name == name && $0.state == "running" }) else {
+            guard !active else {
                 throw SetupError("The installation has running services. Stop its workspace writers before preparing storage.")
             }
             progress("Downloading the release images…")
@@ -168,8 +170,42 @@ struct Deployment {
             try Data().write(to: prepared, options: .atomic)
         }
         progress("Starting OpenMission and waiting for its services…")
-        try await compose(docker, ["up", "-d", "--no-recreate", "--wait", "--wait-timeout", "240"], update: progress)
+        // An active build must keep its containers. For a stopped installation,
+        // let Compose reconcile the saved release, including after an interrupted update.
+        let flags = active ? ["--no-recreate"] : []
+        try await compose(docker, ["up", "-d"] + flags + ["--wait", "--wait-timeout", "240"], update: progress)
         guard await LocalAPI(base: ui).isOpenMission() else { throw SetupError("The UI could not reach the OpenMission API. Retry to check startup.") }
+        return await refreshProfile(docker, profile: profile)
+    }
+
+    func updateStoppedRelease() throws {
+        let key = "OPENMISSION_VERSION="
+        let shipped = try String(contentsOf: resources.appendingPathComponent("release.env"), encoding: .utf8)
+        let env = root.appendingPathComponent(".env")
+        var lines = try String(contentsOf: env, encoding: .utf8).components(separatedBy: .newlines)
+        guard let version = shipped.components(separatedBy: .newlines).first(where: { $0.hasPrefix(key) }),
+              version.count > key.count, let index = lines.firstIndex(where: { $0.hasPrefix(key) }) else {
+            throw SetupError("The release image version is missing.")
+        }
+        guard lines[index] != version else { return }
+        try Data(contentsOf: resources.appendingPathComponent("compose.yaml"))
+            .write(to: root.appendingPathComponent("compose.yaml"), options: .atomic)
+        lines[index] = version
+        // Stage with restrictive permissions before replacing the file containing secrets.
+        let temp = root.appendingPathComponent(".env-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: temp) }
+        guard fm.createFile(atPath: temp.path, contents: Data(lines.joined(separator: "\n").utf8),
+                            attributes: [.posixPermissions: 0o600]) else { throw SetupError("Could not stage release settings.") }
+        guard Darwin.rename(temp.path, env.path) == 0 else { throw SetupError("Could not update the release image version.") }
+    }
+
+    func refreshProfile(_ docker: LocalDocker, profile: HostProfile?) async -> String? {
+        guard let profile else { return "Hardware collection failed. Any previous profile was kept." }
+        let save = #"f=$(mktemp /data/.hardware.XXXXXX); trap 'rm -f "$f"' EXIT; printf '%s' "$1" > "$f"; mv "$f" /data/host-capabilities.json"#
+        do {
+            try await compose(docker, ["exec", "-T", "api", "sh", "-ec", save, "sh", profile.json])
+            return nil
+        } catch { return "Could not update the saved hardware profile." }
     }
 
     func checkAvailablePorts() throws {

@@ -11,22 +11,6 @@ struct ModelPair: Codable, Equatable {
     var codingModel: String
     var unique: [String] { thinkingModel == codingModel ? [thinkingModel] : [thinkingModel, codingModel] }
 
-    static func recommended(memoryGiB: Int) -> Self {
-        let pair: (String, String)
-        switch memoryGiB {
-        case ..<16: pair = ("hermes3:3b", "")
-        case 16..<24: pair = ("qwen3.5:4b", "qwen3.5:4b")
-        case 24..<32: pair = ("qwen3.5:9b", "qwen3.5:9b")
-        case 32..<96: pair = ("hermes3:8b", "qwen3-coder:30b")
-        case 96..<128: pair = ("hermes3:8b", "qwen3-coder-next:q4_K_M")
-        default: pair = ("hermes3:8b", "qwen3-coder-next:q8_0")
-        }
-        return Self(thinkingModel: pair.0, codingModel: pair.1)
-    }
-
-    static let sizes: [String: Double] = ["hermes3:3b": 2, "hermes3:8b": 4.7, "qwen3.5:4b": 4,
-        "qwen3.5:9b": 7.6, "qwen3-coder:30b": 19, "qwen3-coder-next:q4_K_M": 52, "qwen3-coder-next:q8_0": 85]
-
     func normalized() throws -> Self {
         func tag(_ input: String) throws -> String {
             let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
