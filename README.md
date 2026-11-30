@@ -62,7 +62,35 @@ Testing Windows 11 x64? [Download the Windows test ZIP](https://github.com/Charl
 
 ### Install on Linux
 
-[Download OpenMission for Linux](https://github.com/CharlieKuharski/openmission-deploy/releases/latest/download/OpenMission-Linux.tar.gz). Extract the archive, open its directory, and run `./openmission install`. Install Docker Engine with Compose v2 and configure Ollama to accept connections from the Docker network first. Use the same directory when rerunning setup to retain your settings and projects.
+1. Install [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/) and [Ollama for Linux](https://docs.ollama.com/linux). Run `docker info` and `docker compose version` as the user who will run OpenMission. Both commands must succeed.
+
+2. Allow the OpenMission containers to reach Ollama on the host. For a standard Docker Engine installation with systemd, find the Docker bridge address:
+
+   ```bash
+   docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+   ```
+
+   If Ollama listens only on localhost, run `sudo systemctl edit ollama` and add the following lines. Replace `172.17.0.1` with the address printed above. Binding to the Docker bridge keeps the listener off the host’s public interface.
+
+   ```ini
+   [Service]
+   Environment="OLLAMA_HOST=172.17.0.1:11434"
+   ```
+
+   Apply the change with `sudo systemctl daemon-reload` and `sudo systemctl restart ollama`. Check that `curl --fail http://172.17.0.1:11434/v1/models` returns JSON, using your bridge address. For host-side commands such as `ollama pull`, set `OLLAMA_HOST` to that address and port in your shell too.
+
+3. **[Download the Linux installer](https://github.com/CharlieKuharski/openmission-deploy/releases/latest/download/OpenMission-Linux.tar.gz)**. From the directory containing the download, extract it into a permanent installation folder and start setup:
+
+   ```bash
+   mkdir -p "$HOME/OpenMission"
+   tar -xzf OpenMission-Linux.tar.gz -C "$HOME/OpenMission" --strip-components=1
+   cd "$HOME/OpenMission"
+   ./openmission install
+   ```
+
+4. Open the URL printed by the installer (normally `http://127.0.0.1:15173`). In Settings, select or pull your thinking and coding models. The installer prepares storage, detects the Docker socket group, and checks Ollama connectivity from inside Docker.
+
+To rerun setup, use `./openmission install` from the same installation folder. It preserves your settings and projects. For everyday use, run `./openmission stop` or `./openmission start` there.
 
 ### Install on an Apple Silicon Mac with the DMG
 
@@ -176,7 +204,7 @@ The deployment includes:
 | Platform | Status |
 | --- | --- |
 | macOS on Apple Silicon with Docker Desktop | Validated |
-| Linux AMD64 with Docker Engine and Compose | **Validation pending**  |
+| Ubuntu 24.04 AMD64 with Docker Engine, Compose and Ollama | Install, reinstall and project persistence verified for v0.1.1 |
 | Windows and WSL2 | **Validation pending** |
 
 OpenMission runs Ollama directly on the host so local models can use the host's GPU acceleration.
