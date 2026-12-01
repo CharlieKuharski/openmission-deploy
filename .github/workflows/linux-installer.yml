@@ -12,9 +12,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Build customer archive
         run: |
-          python3 build-linux.py
-          sha256sum release-build/OpenMission-Linux.tar.gz
-          tar -xzf release-build/OpenMission-Linux.tar.gz
+          python3 linux/build-tar.py
+          sha256sum linux/build/OpenMission-Linux.tar.gz
+          tar -xzf linux/build/OpenMission-Linux.tar.gz
           echo "TAG=v$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)" >> "$GITHUB_ENV"
       - name: Install and reinstall with Ollama
         run: |
@@ -40,5 +40,5 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tested-linux-installer
-          path: release-build/OpenMission-Linux.tar.gz
+          path: linux/build/OpenMission-Linux.tar.gz
           if-no-files-found: error

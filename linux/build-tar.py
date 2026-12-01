@@ -5,10 +5,10 @@ import re
 import tarfile
 from pathlib import Path
 
-root = Path(__file__).resolve().parent
+root = Path(__file__).resolve().parents[1]
 version = re.search(r"^OPENMISSION_VERSION=(\d+\.\d+\.\d+)$",
                     (root / ".env.example").read_text(), re.MULTILINE).group(1)
-archive = root / "release-build/OpenMission-Linux.tar.gz"
+archive = root / "linux/build/OpenMission-Linux.tar.gz"
 archive.parent.mkdir(exist_ok=True)
 files = [".env.example", "README.md", "compose.yaml", "host-profile.sh",
          "model-policy.json", "openmission", "searxng/settings.yml"]
