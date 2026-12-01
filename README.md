@@ -204,7 +204,7 @@ The deployment includes:
 | Platform | Status |
 | --- | --- |
 | macOS on Apple Silicon with Docker Desktop | Validated |
-| Ubuntu 24.04 AMD64 with Docker Engine, Compose and Ollama | Install, reinstall and project persistence verified for v0.1.1 |
+| Ubuntu 24.04 AMD64 with Docker Engine, Compose and Ollama | Install, reinstall and project persistence verified for v0.1.2 |
 | Windows and WSL2 | **Validation pending** |
 
 OpenMission runs Ollama directly on the host so local models can use the host's GPU acceleration.
@@ -314,7 +314,7 @@ tar -czf "openmission-backup-$(date +%Y%m%d).tar.gz" workspace data
 
 ## Update OpenMission
 
-Deployment release `v0.1.1` installs OpenMission `0.1.1` for the API, UI, and Hermes images.
+Deployment release `v0.1.2` installs OpenMission `0.1.2` for the API, UI, and Hermes images.
 
 The deployment tag selects the installer. The three images use the matching OpenMission source revision.
 
@@ -336,8 +336,8 @@ On Linux, set `OPENMISSION_DOCKER_GID` as shown in the installation steps before
 To move to a newer tested release:
 
 ```bash
-DEPLOY_RELEASE=v0.1.1
-NEW_VERSION=0.1.1
+DEPLOY_RELEASE=v0.1.2
+NEW_VERSION=0.1.2
 
 git fetch --tags
 git switch --detach "${DEPLOY_RELEASE}"
@@ -423,6 +423,6 @@ The deployment is available under the [Apache License 2.0](LICENSE).
 
 ## Building the release downloads
 
-From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh /path/to/extracted/openmission-VERSION`. Keep the original tar.gz beside its extracted directory. Use the bundle from the matching OM release. This imports its model policy, tests the packaged Windows launcher and Mac setup logic, builds the DMG and ZIP, and checks the release version and policy bytes against the API image and both packaged installers. The canonical policy lives in OpenMission at `internal/server/model-policy.json`.
+From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh`. The version in `.env.example` selects the published runtime. The script checks the model policy against that image and builds all three downloads using this checkout.
 
 Upload the three platform files and SHA256SUMS from `release-build/`. Before publishing, test a clean install and a restart with saved choices on an Apple Silicon Mac and a Windows 11 x64 PC. Build and launch a small project and verify a Task changes the running app on each platform.

@@ -1,0 +1,44 @@
+name: Verify public Linux installer
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENMISSION_API_PORT: "28080"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build customer archive
+        run: |
+          python3 build-linux.py
+          sha256sum release-build/OpenMission-Linux.tar.gz
+          tar -xzf release-build/OpenMission-Linux.tar.gz
+          echo "TAG=v$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)" >> "$GITHUB_ENV"
+      - name: Install and reinstall with Ollama
+        run: |
+          bridge=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          curl -fsSL --retry 3 https://github.com/ollama/ollama/releases/download/v0.5.7/ollama-linux-amd64.tgz -o ollama.tgz
+          echo '8d4e054bc512d53115074c19de5a7915df78180f89c014abbae4497e4a813a3c  ollama.tgz' | sha256sum -c -
+          tar --exclude='*cuda*' --exclude='*rocm*' -xzf ollama.tgz
+          rm ollama.tgz
+          OLLAMA_HOST="$bridge:11434" ./bin/ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          ollama_pid=$!
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "http://$bridge:11434/v1/models"
+          cd "openmission-${TAG#v}"
+          trap 'docker compose down --volumes; kill "$ollama_pid"' EXIT
+          ./openmission install
+          curl -fsS "http://localhost:$OPENMISSION_API_PORT/api/health" | jq -e --arg v "${TAG#v}" '.version == $v'
+          curl -fsS -H 'Content-Type: application/json' -d '{"name":"Installer persistence","prompt":"Create a list"}' "http://localhost:$OPENMISSION_API_PORT/api/projects" >/dev/null
+          sha256sum .env > settings.sha256
+          ./openmission install
+          sha256sum -c settings.sha256
+          curl -fsS "http://localhost:$OPENMISSION_API_PORT/api/health" | jq -e --arg v "${TAG#v}" '.version == $v'
+          curl -fsS "http://localhost:$OPENMISSION_API_PORT/api/projects/installer-persistence" | jq -e '.id == "installer-persistence"'
+      - name: Retain tested installer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tested-linux-installer
+          path: release-build/OpenMission-Linux.tar.gz
+          if-no-files-found: error
