@@ -1,15 +1,62 @@
-name: Verify public Linux installer
-on: [pull_request, workflow_dispatch]
+name: Build and verify platform installers
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable installer tag to publish
+        required: true
+        type: string
+
 permissions:
   contents: read
+concurrency:
+  group: installers-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - id: source
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            [[ $GITHUB_EVENT_NAME != workflow_dispatch || $GITHUB_REF == refs/heads/main ]]
+            [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            git checkout --detach "refs/tags/$TAG"
+            git merge-base --is-ancestor HEAD origin/main
+          fi
+          version=$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)
+          [[ $GITHUB_EVENT_NAME == pull_request || $TAG == v"$version" ]]
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          namespace=$(sed -n 's/^DOCKERHUB_NAMESPACE=//p' .env.example)
+          for image in openmission openmission-ui openmission-hermes; do
+            docker buildx imagetools inspect --raw "$namespace/$image:$version" |
+              jq -e '([.manifests[].platform | select(.os == "linux") | .architecture] | contains(["amd64","arm64"]))'
+          done
+          docker run --rm --network none --entrypoint cat "$namespace/openmission:$version" /app/model-policy.json | cmp model-policy.json -
   install:
+    needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       OPENMISSION_API_PORT: "28080"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
       - name: Build customer archive
         run: |
           python3 linux/build-tar.py
@@ -42,3 +89,79 @@ jobs:
           name: tested-linux-installer
           path: linux/build/OpenMission-Linux.tar.gz
           if-no-files-found: error
+  mac:
+    needs: validate
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Build and verify Apple Silicon installer
+        run: |
+          test "$(uname -m)" = arm64
+          bash macos/test.sh
+          bash macos/build-dmg.sh
+          mount="$RUNNER_TEMP/installer"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" macos/build/OpenMission.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/OpenMission.app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)"
+          cmp .env.example "$app/Contents/Resources/release.env"
+          for file in compose.yaml model-policy.json host-profile.sh; do cmp "$file" "$app/Contents/Resources/$file"; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tested-mac-installer
+          path: macos/build/OpenMission.dmg
+          if-no-files-found: error
+  windows:
+    needs: validate
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - run: python windows/build-zip.py
+      - run: pwsh -NoProfile -File windows/Tests/test-launcher.ps1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tested-windows-installer
+          path: windows/build/OpenMission-Windows-x64.zip
+          if-no-files-found: error
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [validate, install, mac, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.validate.outputs.tag }}
+      SHA: ${{ needs.validate.outputs.sha }}
+    steps:
+      - name: Publish verified installer files
+        run: |
+          set -eu -o pipefail
+          for platform in linux windows mac; do
+            gh run download "$GITHUB_RUN_ID" -n "tested-$platform-installer" -D files
+          done
+          cd files
+          files=(OpenMission.dmg OpenMission-Windows-x64.zip OpenMission-Linux.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          files+=(SHA256SUMS)
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --title "OpenMission $TAG" --notes "Installers for macOS Apple Silicon, Windows x64 (test build), and Linux."
+          fi
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release view "$TAG" --json assets > "$RUNNER_TEMP/assets.json"
+          jq -e '.assets | length == 4' "$RUNNER_TEMP/assets.json"
+          for file in "${files[@]}"; do
+            jq -e --arg n "$file" --arg hash "sha256:$(sha256sum "$file" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$file")" \
+              '.assets | any(.name == $n and .digest == $hash and .size == $bytes)' "$RUNNER_TEMP/assets.json"
+          done
+          gh release edit "$TAG" --draft=false --latest
