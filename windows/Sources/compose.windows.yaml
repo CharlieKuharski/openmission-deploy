@@ -3,6 +3,7 @@
 services:
   api:
     environment:
+      OPENMISSION_HOST_OS: windows
       OPENMISSION_HOST_WORKSPACE_ROOT: ${OM_DAEMON_WORKSPACE:?workspace probe required}
   hermes-gateway:
     environment:

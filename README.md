@@ -314,7 +314,7 @@ tar -czf "openmission-backup-$(date +%Y%m%d).tar.gz" workspace data
 
 ## Update OpenMission
 
-Deployment release `v0.1.2` installs OpenMission `0.1.2` for the API, UI, and Hermes images.
+Deployment release `v0.1.3` installs OpenMission `0.1.3` for the API, UI, and Hermes images.
 
 The deployment tag selects the installer. The three images use the matching OpenMission source revision.
 
@@ -336,8 +336,8 @@ On Linux, set `OPENMISSION_DOCKER_GID` as shown in the installation steps before
 To move to a newer tested release:
 
 ```bash
-DEPLOY_RELEASE=v0.1.2
-NEW_VERSION=0.1.2
+DEPLOY_RELEASE=v0.1.3
+NEW_VERSION=0.1.3
 
 git fetch --tags
 git switch --detach "${DEPLOY_RELEASE}"

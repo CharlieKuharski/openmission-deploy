@@ -79,6 +79,9 @@ install_linux() {
   if [[ ! -e $env_file ]]; then
     (umask 077; set -C; cat "$root/.env.example" > "$env_file")
   fi
+  if ! grep -q '^OPENMISSION_HOST_OS=' "$env_file"; then
+    printf '\nOPENMISSION_HOST_OS=linux\n' >> "$env_file"
+  fi
   if [[ -z ${OPENMISSION_DOCKER_GID:-} ]] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENMISSION_DOCKER_GID=' "$env_file"; then
     local gid
     gid=$(stat -c %g /var/run/docker.sock) || { echo "Check that Docker exposes /var/run/docker.sock." >&2; return 1; }

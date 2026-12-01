@@ -127,6 +127,7 @@ struct Deployment {
                 if key == "OPENMISSION_CHAT_MODEL" { lines[i] = key + "=" + pair.thinkingModel }
                 if ["OPENMISSION_CODE_GEN_MODEL", "OPENMISSION_OLLAMA_MODEL"].contains(key) { lines[i] = key + "=" + pair.codingModel }
             }
+            lines.append("OPENMISSION_HOST_OS=darwin")
             try Data(lines.joined(separator: "\n").utf8).write(to: dotEnv, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dotEnv.path)
         }

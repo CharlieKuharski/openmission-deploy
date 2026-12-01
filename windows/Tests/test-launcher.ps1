@@ -39,7 +39,7 @@ function Invoke-RestMethod($Uri, $Method, $Body, $ContentType, $TimeoutSec) {
     return @{status='ready'; setupCompleted=$state.complete; defaults=$state.saved; models=$state.installed}
 }
 try {
-    Expand-Archive (Join-Path $PSScriptRoot 'build/OpenMission-Windows-x64.zip') $root
+    Expand-Archive (Join-Path $PSScriptRoot '../build/OpenMission-Windows-x64.zip') $root
     $launcher = Join-Path $root 'Start-OpenMission.ps1'
     $policy = Get-Content -Raw (Join-Path $root 'model-policy.json') | ConvertFrom-Json
     . (Join-Path $root 'ModelSetup.ps1')

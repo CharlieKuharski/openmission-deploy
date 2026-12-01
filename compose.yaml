@@ -15,6 +15,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       OPENMISSION_API_ADDR: ":8080"
+      OPENMISSION_HOST_OS: ${OPENMISSION_HOST_OS:-}
       OPENMISSION_VERSION: ${OPENMISSION_VERSION:?OPENMISSION_VERSION is required}
       OPENMISSION_DB_PATH: /data/openmission.db
       OPENMISSION_DB_RESET_ON_START: "false"
