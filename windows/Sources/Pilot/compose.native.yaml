@@ -1,0 +1,18 @@
+services:
+  api:
+    environment:
+      OPENMISSION_HOST_OS: windows
+      OPENMISSION_HOST_WORKSPACE_ROOT: ${OM_DAEMON_WORKSPACE:?workspace volume required}
+    volumes:
+      - workspace:/workspace
+      - data:/data
+  hermes-gateway:
+    environment:
+      OPENMISSION_HOST_WORKSPACE_ROOT: ${OM_DAEMON_WORKSPACE:?workspace volume required}
+    volumes:
+      - workspace:/workspace
+volumes:
+  workspace:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_workspace
+  data: {}

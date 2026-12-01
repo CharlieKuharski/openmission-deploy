@@ -117,17 +117,23 @@ jobs:
           if-no-files-found: error
   windows:
     needs: validate
-    runs-on: windows-2022
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.validate.outputs.sha }}
-      - run: python windows/build-zip.py
-      - run: pwsh -NoProfile -File windows/Tests/test-launcher.ps1
+      - name: Build Windows x64 MSI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mono-devel wixl msitools
+          bash windows/build-pilot.sh
+          msiinfo export windows/build/pilot/OpenMission-Windows-x64.msi Property | grep -F 'ProductVersion'
+          msiextract -C "$RUNNER_TEMP" windows/build/pilot/OpenMission-Windows-x64.msi
+          cmp windows/build/pilot/OpenMission.exe "$(find "$RUNNER_TEMP" -name OpenMission.exe -print -quit)"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tested-windows-installer
-          path: windows/build/OpenMission-Windows-x64.zip
+          path: windows/build/pilot/OpenMission-Windows-x64.msi
           if-no-files-found: error
   publish:
     if: github.event_name != 'pull_request'
@@ -149,7 +155,7 @@ jobs:
             gh run download "$GITHUB_RUN_ID" -n "tested-$platform-installer" -D files
           done
           cd files
-          files=(OpenMission.dmg OpenMission-Windows-x64.zip OpenMission-Linux.tar.gz)
+          files=(OpenMission.dmg OpenMission-Windows-x64.msi OpenMission-Linux.tar.gz)
           sha256sum "${files[@]}" > SHA256SUMS
           files+=(SHA256SUMS)
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="4C24C512-42AF-46BF-9CA7-50A15DE15B09" Name="OpenMission" Language="1033" Version="0.1.11" Manufacturer="Kahashima" UpgradeCode="CE980F4B-F414-452A-9286-FEC4829371FE">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer OpenMission launcher is installed."/>
+    <Icon Id="OpenMission.ico" SourceFile="OpenMission.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="OpenMission.ico"/>
+    <CustomAction Id="OpenLauncher" FileKey="LauncherFile" ExeCommand="" Return="asyncNoWait" Impersonate="yes"/>
+    <InstallExecuteSequence>
+      <Custom Action="OpenLauncher" After="InstallFinalize">NOT Installed AND NOT REMOVE AND NOT REINSTALL AND UILevel &gt;= 3</Custom>
+    </InstallExecuteSequence>
+    <Media Id="1" Cabinet="launcher.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="OpenMission">
+          <Component Id="Launcher" Guid="6582A8F5-7936-4C7E-9C22-6EC623C9F088" Win64="yes">
+            <File Id="LauncherFile" Name="OpenMission.exe" Source="OpenMission.exe"/>
+            <Shortcut Id="MenuShortcut" Directory="ProgramMenuFolder" Name="OpenMission" Target="[#LauncherFile]" WorkingDirectory="INSTALLDIR"/>
+            <RegistryValue Root="HKCU" Key="Software\Kahashima\OpenMission" Name="LauncherInstalled" Type="integer" Value="1" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Main" Title="OpenMission" Level="1"><ComponentRef Id="Launcher"/></Feature>
+  </Product>
+</Wix>
