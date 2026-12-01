@@ -13,6 +13,8 @@ cp host-profile.sh model-policy.json compose.yaml NOTICE LICENSE "$res/"
 cp .env.example "$res/release.env"
 cp searxng/settings.yml "$res/searxng/"
 cp macos/Info.plist "$app/Contents/"
+release=$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $release" "$app/Contents/Info.plist"
 swiftc -swift-version 5 -target arm64-apple-macos14.0 -parse-as-library -O \
   -module-cache-path "$out/module-cache" macos/Sources/*.swift -o "$app/Contents/MacOS/OpenMission"
 # ICNS supports a 512px PNG payload in an ic09 element.
