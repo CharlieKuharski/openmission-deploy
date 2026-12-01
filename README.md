@@ -423,6 +423,8 @@ The deployment is available under the [Apache License 2.0](LICENSE).
 
 ## Building the release downloads
 
-From one OM-deploy checkout on Apple Silicon with PowerShell 7 (`pwsh`) available, run `./build-installers.sh`. The version in `.env.example` selects the published runtime. The script checks the model policy against that image and builds all three downloads using this checkout.
+After the matching OpenMission runtime images are published, merge the installer version change and push its stable tag (for example, `v0.1.3`) on this repository’s main history. The tag must match `OPENMISSION_VERSION` in `.env.example`.
 
-Upload the three platform files and SHA256SUMS from `release-build/`. Before publishing, test a clean install and a restart with saved choices on an Apple Silicon Mac and a Windows 11 x64 PC. Build and launch a small project and verify a Task changes the running app on each platform.
+GitHub Actions verifies the runtime images, builds the three installers on their respective platforms, and checks the packages before publishing them with `SHA256SUMS`. Pull requests run the same checks. For an existing tag missing its release, run **Build and verify platform installers** manually from **main** and enter the tag.
+
+For a local packaging check on Apple Silicon, run `./build-installers.sh` with Docker and PowerShell 7 available. The Windows launcher checks use fixtures. For a full desktop acceptance test, perform a clean install and restart, launch a small project, and verify that a Task changes the running app.

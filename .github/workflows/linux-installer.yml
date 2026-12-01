@@ -123,7 +123,7 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.sha }}
       - run: python windows/build-zip.py
-      - run: ./windows/Tests/test-launcher.ps1
+      - run: pwsh -NoProfile -File windows/Tests/test-launcher.ps1
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tested-windows-installer
