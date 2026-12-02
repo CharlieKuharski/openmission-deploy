@@ -29,16 +29,40 @@ internal partial class Launcher : Form
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly string bundle = Path.Combine(Path.GetTempPath(), "OpenMission-" + Guid.NewGuid().ToString("N"));
     const string FailedReady = "Studio did not report a healthy local URL.";
+    static string ReleaseTitle()
+    {
+        const string key = "OPENMISSION_VERSION=";
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("release.env"))
+        using (var reader = new StreamReader(stream)) {
+            string line;
+            while ((line = reader.ReadLine()) != null) {
+                if (line.StartsWith(key, StringComparison.Ordinal))
+                    return "OpenMission " + line.Substring(key.Length).Trim();
+            }
+        }
+        return "OpenMission";
+    }
+
     Launcher()
     {
-        Text = "OpenMission · Windows pilot 8";
+        Text = ReleaseTitle();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(640, 340);
         MinimumSize = new Size(600, 370);
-        AutoScroll = true;
-        Padding = new Padding(16);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7 };
+        var viewport = new TableLayoutPanel {
+            Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20),
+            ColumnCount = 1, RowCount = 3
+        };
+        viewport.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        viewport.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        viewport.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        viewport.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        var layout = new TableLayoutPanel {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = Padding.Empty, ColumnCount = 2, RowCount = 7
+        };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var title = new Label { Text = "Windows setup", AutoSize = true, Font = new Font(Font, FontStyle.Bold) };
@@ -69,7 +93,8 @@ internal partial class Launcher : Form
         buttons.Controls.AddRange(new Control[] {start, refresh, stop});
         layout.Controls.Add(buttons, 0, 6);
         layout.SetColumnSpan(buttons, 2);
-        Controls.Add(layout);
+        viewport.Controls.Add(layout, 0, 1);
+        Controls.Add(viewport);
         Shown += async (s,e) => await CheckAgain();
         refresh.Click += async (s,e) => await CheckAgain();
         start.Click += async (s,e) => await CheckAgain();
