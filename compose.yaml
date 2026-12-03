@@ -14,6 +14,7 @@ services:
       - ${OPENMISSION_DATA_ROOT:-${PWD}/data}:/data
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
+      OPENMISSION_MAC_UPDATER: ${OPENMISSION_MAC_UPDATER:-0}
       OPENMISSION_API_ADDR: ":8080"
       OPENMISSION_HOST_OS: ${OPENMISSION_HOST_OS:-}
       OPENMISSION_VERSION: ${OPENMISSION_VERSION:?OPENMISSION_VERSION is required}

@@ -148,6 +148,7 @@ struct Deployment {
     func compose(_ docker: LocalDocker, _ args: [String], update: (@Sendable (String) -> Void)? = nil) async throws {
         let keys = ["OPENMISSION_UI_PORT", "OPENMISSION_API_PORT", "HERMES_GATEWAY_PORT", "HERMES_DASHBOARD_PORT"]
         var env = Dictionary(uniqueKeysWithValues: zip(keys, ports.map(String.init)))
+        env["OPENMISSION_MAC_UPDATER"] = "1"
         env["COMPOSE_PROJECT_NAME"] = name
         env["OPENMISSION_HOST_WORKSPACE_ROOT"] = root.appendingPathComponent("workspace").path
         env["OPENMISSION_DATA_ROOT"] = root.appendingPathComponent("data").path
@@ -155,15 +156,10 @@ struct Deployment {
                                  at: root, env: env, timeout: 3600, update: update)
     }
 
-    func start(_ docker: LocalDocker, profile: HostProfile?, updating: Bool = false, progress: @escaping @Sendable (String) -> Void) async throws -> String? {
+    func start(_ docker: LocalDocker, profile: HostProfile?, progress: @escaping @Sendable (String) -> Void) async throws -> String? {
         let prepared = root.appendingPathComponent(".runtime-prepared")
         let stacks = try await docker.stacks()
         let active = stacks.contains { $0.name == name && $0.state == "running" }
-        if !active || updating { try updateStoppedRelease() }
-        if updating {
-            progress("Downloading the release images…")
-            try await compose(docker, ["pull"], update: progress)
-        }
         if !fm.fileExists(atPath: prepared.path) {
             guard !active else {
                 throw SetupError("The installation has running services. Stop its workspace writers before preparing storage.")
@@ -177,15 +173,12 @@ struct Deployment {
         progress("Starting OpenMission and waiting for its services…")
         // An active build must keep its containers. For a stopped installation,
         // let Compose reconcile the saved release, including after an interrupted update.
-        let flags = active && !updating ? ["--no-recreate"] : []
+        let flags = active ? ["--no-recreate"] : []
         try await compose(docker, ["up", "-d"] + flags + ["--wait", "--wait-timeout", "240"], update: progress)
-        let expected = try bundledVersion()
+        let expected = try installedVersion()
         let actual = await LocalAPI(base: ui).runtimeVersion()
         guard actual == expected else { throw SetupError("Expected Studio \(expected), but the API reported \(actual ?? "no version"). Check the installation before opening Studio.") }
-        let leftovers = await removeUnusedReleaseImages(docker, candidates: previousReleaseImages(stacks, before: expected))
-        let profileWarning = await refreshProfile(docker, profile: profile)
-        if leftovers.isEmpty { return profileWarning }
-        return ([profileWarning].compactMap { $0 } + ["Studio updated. Docker could not clean up: " + leftovers.joined(separator: ", ")]).joined(separator: " ")
+        return await refreshProfile(docker, profile: profile)
 
     }
 
@@ -195,7 +188,8 @@ struct Deployment {
         var refs = Set<String>()
         for stack in stacks where stack.name == name && stack.directory == root.path {
             guard let repo = repositories[stack.service] else { continue }
-            let parts = stack.image.split(separator: ":")
+            let reference = stack.image.components(separatedBy: "@")[0]
+            let parts = reference.split(separator: ":")
             guard parts.count == 2, parts[0].split(separator: "/").last == Substring(repo) else { continue }
             let version = String(parts[1])
             guard version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
@@ -216,34 +210,14 @@ struct Deployment {
         return leftovers
     }
 
-    func bundledVersion() throws -> String {
-        let env = try String(contentsOf: resources.appendingPathComponent("release.env"), encoding: .utf8)
-        guard let line = env.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("OPENMISSION_VERSION=") }),
-              let version = line.split(separator: "=").last, version.first?.isNumber == true else {
-            throw SetupError("Missing installer release version.")
-        }
-        return String(version)
-    }
-
-    func updateStoppedRelease() throws {
+    func installedVersion() throws -> String {
+        let env = try String(contentsOf: root.appendingPathComponent(".env"), encoding: .utf8)
         let key = "OPENMISSION_VERSION="
-        let shipped = try String(contentsOf: resources.appendingPathComponent("release.env"), encoding: .utf8)
-        let env = root.appendingPathComponent(".env")
-        var lines = try String(contentsOf: env, encoding: .utf8).components(separatedBy: .newlines)
-        guard let version = shipped.components(separatedBy: .newlines).first(where: { $0.hasPrefix(key) }),
-              version.count > key.count, let index = lines.firstIndex(where: { $0.hasPrefix(key) }) else {
-            throw SetupError("The release image version is missing.")
+        guard let line = env.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(key) }),
+              line.count > key.count else {
+            throw SetupError("Missing installed runtime version.")
         }
-        guard lines[index] != version else { return }
-        try Data(contentsOf: resources.appendingPathComponent("compose.yaml"))
-            .write(to: root.appendingPathComponent("compose.yaml"), options: .atomic)
-        lines[index] = version
-        // Stage with restrictive permissions before replacing the file containing secrets.
-        let temp = root.appendingPathComponent(".env-" + UUID().uuidString)
-        defer { try? fm.removeItem(at: temp) }
-        guard fm.createFile(atPath: temp.path, contents: Data(lines.joined(separator: "\n").utf8),
-                            attributes: [.posixPermissions: 0o600]) else { throw SetupError("Could not stage release settings.") }
-        guard Darwin.rename(temp.path, env.path) == 0 else { throw SetupError("Could not update the release image version.") }
+        return String(line.dropFirst(key.count))
     }
 
     func refreshProfile(_ docker: LocalDocker, profile: HostProfile?) async -> String? {

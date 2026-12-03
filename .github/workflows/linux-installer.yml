@@ -33,14 +33,20 @@ jobs:
         run: |
           if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
             [[ $GITHUB_EVENT_NAME != workflow_dispatch || $GITHUB_REF == refs/heads/main ]]
-            [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            [[ $TAG == v0.1.8-1 || $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
             git checkout --detach "refs/tags/$TAG"
-            git merge-base --is-ancestor HEAD origin/main
+            if [[ $TAG == v0.1.8-1 ]]; then
+              git merge-base --is-ancestor v0.1.8 HEAD
+              test "$(git rev-parse HEAD)" = "$(git rev-parse origin/rel-0.1.6)"
+            else
+              git merge-base --is-ancestor HEAD origin/main
+            fi
           fi
           version=$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)
-          [[ $GITHUB_EVENT_NAME == pull_request || $TAG == v"$version" ]]
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then TAG="v$version"; fi
+          [[ $TAG == v"$version" || ( $TAG == v0.1.8-1 && $version == 0.1.8 ) ]]
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           namespace=$(sed -n 's/^DOCKERHUB_NAMESPACE=//p' .env.example)
           for image in openmission openmission-ui openmission-hermes; do
             docker buildx imagetools inspect --raw "$namespace/$image:$version" |
@@ -48,6 +54,7 @@ jobs:
           done
           docker run --rm --network none --entrypoint cat "$namespace/openmission:$version" /app/model-policy.json | cmp model-policy.json -
   install:
+    if: needs.validate.outputs.tag != 'v0.1.8-1'
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -116,6 +123,7 @@ jobs:
           path: macos/build/OpenMission.dmg
           if-no-files-found: error
   windows:
+    if: needs.validate.outputs.tag != 'v0.1.8-1'
     needs: validate
     runs-on: ubuntu-24.04
     steps:
@@ -136,7 +144,10 @@ jobs:
           path: windows/build/pilot/OpenMission-Windows-x64.msi
           if-no-files-found: error
   publish:
-    if: github.event_name != 'pull_request'
+    if: >-
+      always() && github.event_name != 'pull_request' && needs.validate.result == 'success' &&
+      needs.mac.result == 'success' && (needs.validate.outputs.tag == 'v0.1.8-1' ||
+      (needs.install.result == 'success' && needs.windows.result == 'success'))
     needs: [validate, install, mac, windows]
     runs-on: ubuntu-24.04
     permissions:
@@ -148,26 +159,45 @@ jobs:
       TAG: ${{ needs.validate.outputs.tag }}
       SHA: ${{ needs.validate.outputs.sha }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
       - name: Publish verified installer files
         run: |
           set -eu -o pipefail
-          for platform in linux windows mac; do
-            gh run download "$GITHUB_RUN_ID" -n "tested-$platform-installer" -D files
-          done
-          cd files
+          gh run download "$GITHUB_RUN_ID" -n tested-mac-installer -D files
           files=(OpenMission.dmg OpenMission-Windows-x64.msi OpenMission-Linux.tar.gz)
+          if [[ $TAG == v0.1.8-1 ]]; then
+            gh release download v0.1.8 -p OpenMission-Windows-x64.msi -p OpenMission-Linux.tar.gz -p SHA256SUMS -D files
+            for asset in OpenMission-Windows-x64.msi OpenMission-Linux.tar.gz; do
+              (cd files && grep -F -x "$(sha256sum "$asset")" SHA256SUMS)
+            done
+          else
+            for platform in windows linux; do
+              gh run download "$GITHUB_RUN_ID" -n "tested-$platform-installer" -D files
+            done
+            if [[ -f macos/update/build-manifest.py ]]; then
+              python3 macos/update/build-manifest.py "$TAG" files/mac-runtime.json
+              files+=(mac-runtime.json)
+            fi
+          fi
+          cd files
           sha256sum "${files[@]}" > SHA256SUMS
           files+=(SHA256SUMS)
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --draft --title "OpenMission $TAG" --notes "Installers for macOS Apple Silicon, Windows x64 (test build), and Linux."
+            if [[ $TAG == v0.1.8-1 ]]; then
+              gh release create "$TAG" --verify-tag --draft --title "Mac installer revision 1 for runtime 0.1.8" --notes "Install-only Mac launcher. Windows and Linux installers are identical to v0.1.8."
+            else
+              gh release create "$TAG" --verify-tag --draft --title "OpenMission $TAG" --notes "Installers for macOS Apple Silicon, Windows x64 (test build), and Linux."
+            fi
           fi
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release view "$TAG" --json assets > "$RUNNER_TEMP/assets.json"
-          jq -e '.assets | length == 4' "$RUNNER_TEMP/assets.json"
+          jq -e --argjson count "${#files[@]}" '.assets | length == $count' "$RUNNER_TEMP/assets.json"
           for file in "${files[@]}"; do
             jq -e --arg n "$file" --arg hash "sha256:$(sha256sum "$file" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$file")" \
               '.assets | any(.name == $n and .digest == $hash and .size == $bytes)' "$RUNNER_TEMP/assets.json"
           done
-          gh release edit "$TAG" --draft=false --latest
+          if [[ $TAG != v0.1.8-1 ]]; then gh release edit "$TAG" --draft=false --latest; fi

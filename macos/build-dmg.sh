@@ -17,6 +17,10 @@ release=$(sed -n 's/^OPENMISSION_VERSION=//p' .env.example)
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $release" "$app/Contents/Info.plist"
 swiftc -swift-version 5 -target arm64-apple-macos14.0 -parse-as-library -O \
   -module-cache-path "$out/module-cache" macos/Sources/*.swift -o "$app/Contents/MacOS/OpenMission"
+swiftc -swift-version 5 -target arm64-apple-macos14.0 -parse-as-library -O \
+  -module-cache-path "$out/module-cache" macos/Sources/{Models,ModelPolicy,HostProfile,Deployment}.swift macos/UpdateService/RuntimeUpdater.swift \
+  macos/UpdateService/main.swift -o "$res/OpenMissionUpdateService"
+codesign --force --sign - "$res/OpenMissionUpdateService"
 # ICNS supports a 512px PNG payload in an ic09 element.
 python3 - "$repo/assets/sg_github_kawaii.png" "$res/OpenMission.icns" <<'PY'
 import pathlib, struct, sys
