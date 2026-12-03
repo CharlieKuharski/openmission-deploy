@@ -29,13 +29,13 @@ version=$(sed -n 's/.*<Product .* Version="\([0-9.]*\)".*/\1/p' Installer.wxs)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 printf '[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n' "$version" > Version.cs
 mcs -noconfig -nostdlib "${references[@]}" -target:winexe -platform:x64 -optimize+ -out:OpenMission.exe -win32icon:OpenMission.ico Version.cs \
-    -resource:release.env,release.env \
+    "-resource:$repo/windows/Sources/Pilot/Avatar.png,Avatar.png" -resource:release.env,release.env \
     "-resource:$repo/compose.yaml,compose.yaml" \
     "-resource:$repo/windows/Sources/compose.windows.yaml,compose.windows.yaml" \
     "-resource:$repo/windows/Sources/start-wsl.sh,start-wsl.sh" \
     "-resource:$repo/searxng/settings.yml,searxng/settings.yml" \
     "-resource:$repo/LICENSE,LICENSE" "-resource:$repo/NOTICE,NOTICE" \
-    "$repo/windows/Sources/Pilot/Launcher.cs" "$repo/windows/Sources/Pilot/Prerequisites.cs"
+    "$repo/windows/Sources/Pilot/Launcher.cs" "$repo/windows/Sources/Pilot/LauncherLayout.cs" "$repo/windows/Sources/Pilot/Prerequisites.cs"
 wixl -a x64 -o OpenMission-Windows-x64.msi Installer.wxs
 # wixl leaves the file version empty even for a versioned executable.
 msibuild OpenMission-Windows-x64.msi -q "UPDATE File SET Version='$version.0' WHERE File='LauncherFile'"

@@ -57,10 +57,11 @@ struct LocalAPI {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func isOpenMission() async -> Bool {
-        struct Health: Decodable { let service, status: String }
+    func runtimeVersion() async -> String? {
+        struct Health: Decodable { let service, status: String; let version: String? }
         let value: Health? = try? await request("api/health", timeout: 3)
-        return value?.service == "openmission-api" && value?.status == "ok"
+        guard value?.service == "openmission-api", value?.status == "ok" else { return nil }
+        return value?.version
     }
 
     func configure(_ pair: ModelPair, progress: (String) async -> Void) async throws {

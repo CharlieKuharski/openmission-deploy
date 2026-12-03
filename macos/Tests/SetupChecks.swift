@@ -40,6 +40,32 @@ enum SetupChecks {
         try Deployment(root: fixture, resources: resources).updateStoppedRelease()
         let updated = try String(contentsOf: env, encoding: .utf8)
         precondition(updated == original.replacingOccurrences(of: "=old", with: "=new"))
+        let deployment = Deployment(root: fixture, resources: resources)
+        let old = "charliekuharski/openmission:0.1.5"
+        func stack(_ service: String, _ image: String, _ name: String = "openmission-mac", _ dir: String? = nil) -> LocalDocker.Stack {
+            .init(name: name, service: service, state: "running", container: "fixture", directory: dir ?? fixture.path, image: image)
+        }
+        let candidates = deployment.previousReleaseImages([
+            stack("api", old), stack("ui", "charliekuharski/openmission-ui:0.1.6"),
+            stack("api", "dev/openmission:local"), stack("api", "dev/openmission:0.1.4", "dev"),
+            stack("api", "dev/openmission:0.1.4", "openmission-mac", "/other"),
+            stack("browserless", "browserless/chromium:0.1.2")
+        ], before: "0.1.6")
+        precondition(candidates == [old])
+        let fake = fixture.appendingPathComponent("docker")
+        let script = """
+        #!/bin/sh
+        case "$*" in
+          "ps -aq --filter ancestor=shared") echo stopped-container ;;
+          "ps -aq --filter ancestor=unused") ;;
+          "image rm unused") touch "\(fixture.path)/removed" ;;
+          *) exit 1 ;;
+        esac
+        """
+        try Data(script.utf8).write(to: fake)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
+        let leftovers = await deployment.removeUnusedReleaseImages(LocalDocker(executable: fake), candidates: ["shared", "unused", "lookup-error"])
+        precondition(leftovers == ["lookup-error"] && FileManager.default.fileExists(atPath: fixture.appendingPathComponent("removed").path))
         try await verifyModelPulls()
         print("Memory tiers, custom tags, shared downloads, installed models and pull recovery passed.")
         // Optional integration harness. The caller owns the disposable root, ports and Compose project.

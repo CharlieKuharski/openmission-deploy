@@ -86,16 +86,16 @@ struct LocalDocker {
         }
     }
 
-    func verifiedUI(_ stack: Stack) async -> URL? {
+    func verifiedUI(_ stack: Stack) async -> (URL, String)? {
         guard stack.service == "ui", stack.state == "running",
               let ports = try? await run(["port", stack.container]) else { return nil }
         for line in ports.components(separatedBy: .newlines) {
             guard let host = line.components(separatedBy: " -> ").last,
                   let port = Int(host.components(separatedBy: ":").last ?? ""),
-                  let url = URL(string: "http://127.0.0.1:\(port)"), await LocalAPI(base: url).isOpenMission(),
+                  let url = URL(string: "http://127.0.0.1:\(port)"), let version = await LocalAPI(base: url).runtimeVersion(),
                   let (data, _) = try? await URLSession.shared.data(from: url),
                   String(decoding: data, as: UTF8.self).localizedCaseInsensitiveContains("<title>OpenMission") else { continue }
-            return url
+            return (url, version)
         }
         return nil
     }
@@ -155,11 +155,15 @@ struct Deployment {
                                  at: root, env: env, timeout: 3600, update: update)
     }
 
-    func start(_ docker: LocalDocker, profile: HostProfile?, progress: @escaping @Sendable (String) -> Void) async throws -> String? {
+    func start(_ docker: LocalDocker, profile: HostProfile?, updating: Bool = false, progress: @escaping @Sendable (String) -> Void) async throws -> String? {
         let prepared = root.appendingPathComponent(".runtime-prepared")
         let stacks = try await docker.stacks()
         let active = stacks.contains { $0.name == name && $0.state == "running" }
-        if !active { try updateStoppedRelease() }
+        if !active || updating { try updateStoppedRelease() }
+        if updating {
+            progress("Downloading the release images…")
+            try await compose(docker, ["pull"], update: progress)
+        }
         if !fm.fileExists(atPath: prepared.path) {
             guard !active else {
                 throw SetupError("The installation has running services. Stop its workspace writers before preparing storage.")
@@ -173,10 +177,52 @@ struct Deployment {
         progress("Starting OpenMission and waiting for its services…")
         // An active build must keep its containers. For a stopped installation,
         // let Compose reconcile the saved release, including after an interrupted update.
-        let flags = active ? ["--no-recreate"] : []
+        let flags = active && !updating ? ["--no-recreate"] : []
         try await compose(docker, ["up", "-d"] + flags + ["--wait", "--wait-timeout", "240"], update: progress)
-        guard await LocalAPI(base: ui).isOpenMission() else { throw SetupError("The UI could not reach the OpenMission API. Retry to check startup.") }
-        return await refreshProfile(docker, profile: profile)
+        let expected = try bundledVersion()
+        let actual = await LocalAPI(base: ui).runtimeVersion()
+        guard actual == expected else { throw SetupError("Expected Studio \(expected), but the API reported \(actual ?? "no version"). Check the installation before opening Studio.") }
+        let leftovers = await removeUnusedReleaseImages(docker, candidates: previousReleaseImages(stacks, before: expected))
+        let profileWarning = await refreshProfile(docker, profile: profile)
+        if leftovers.isEmpty { return profileWarning }
+        return ([profileWarning].compactMap { $0 } + ["Studio updated. Docker could not clean up: " + leftovers.joined(separator: ", ")]).joined(separator: " ")
+
+    }
+
+    // Only consider numbered release tags from this installation's original containers.
+    func previousReleaseImages(_ stacks: [LocalDocker.Stack], before target: String) -> [String] {
+        let repositories = ["api": "openmission", "ui": "openmission-ui", "hermes-gateway": "openmission-hermes"]
+        var refs = Set<String>()
+        for stack in stacks where stack.name == name && stack.directory == root.path {
+            guard let repo = repositories[stack.service] else { continue }
+            let parts = stack.image.split(separator: ":")
+            guard parts.count == 2, parts[0].split(separator: "/").last == Substring(repo) else { continue }
+            let version = String(parts[1])
+            guard version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
+                  version.compare(target, options: .numeric) == .orderedAscending else { continue }
+            refs.insert(stack.image)
+        }
+        return refs.sorted()
+    }
+
+    func removeUnusedReleaseImages(_ docker: LocalDocker, candidates: [String]) async -> [String] {
+        var leftovers = [String]()
+        for image in candidates {
+            do {
+                let users = try await docker.run(["ps", "-aq", "--filter", "ancestor=" + image])
+                if users.isEmpty { _ = try await docker.run(["image", "rm", image]) }
+            } catch { leftovers.append(image) }
+        }
+        return leftovers
+    }
+
+    func bundledVersion() throws -> String {
+        let env = try String(contentsOf: resources.appendingPathComponent("release.env"), encoding: .utf8)
+        guard let line = env.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("OPENMISSION_VERSION=") }),
+              let version = line.split(separator: "=").last, version.first?.isNumber == true else {
+            throw SetupError("Missing installer release version.")
+        }
+        return String(version)
     }
 
     func updateStoppedRelease() throws {

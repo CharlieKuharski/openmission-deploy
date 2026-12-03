@@ -46,54 +46,8 @@ internal partial class Launcher : Form
     {
         Text = ReleaseTitle();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        AutoScaleDimensions = new SizeF(96, 96);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(640, 340);
-        MinimumSize = new Size(600, 370);
-        var viewport = new TableLayoutPanel {
-            Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20),
-            ColumnCount = 1, RowCount = 3
-        };
-        viewport.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        viewport.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        viewport.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        viewport.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        var layout = new TableLayoutPanel {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left | AnchorStyles.Right,
-            Margin = Padding.Empty, ColumnCount = 2, RowCount = 7
-        };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var title = new Label { Text = "Windows setup", AutoSize = true, Font = new Font(Font, FontStyle.Bold) };
-        layout.Controls.Add(title, 0, 0);
-        layout.SetColumnSpan(title, 2);
-        string[] names = {"Docker Desktop", "Ollama"};
-        for (int i = 0; i < names.Length; i++) {
-            layout.Controls.Add(new Label { Text = names[i], AutoSize = true, Margin = new Padding(3, 8, 15, 0) }, 0, i + 1);
-            var row = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true };
-            messages[i] = new Label { AutoSize = true, MaximumSize = new Size(420, 0), Text = "Checking…" };
-            links[i] = new LinkLabel { AutoSize = true, Visible = false };
-            links[i].LinkClicked += (sender, e) => {
-                try { Process.Start(new ProcessStartInfo((string)((LinkLabel)sender).Tag) { UseShellExecute = true }); }
-                catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message, Text); }
-            };
-            row.Controls.Add(messages[i]);
-            row.Controls.Add(links[i]);
-            layout.Controls.Add(row, 1, i + 1);
-        }
-        layout.Controls.Add(status, 0, 3);
-        layout.SetColumnSpan(status, 2);
-        layout.Controls.Add(imageProgress, 0, 4);
-        layout.SetColumnSpan(imageProgress, 2);
-        layout.Controls.Add(studio, 0, 5);
-        layout.SetColumnSpan(studio, 2);
+        BuildLayout();
         studio.LinkClicked += (s,e) => OpenStudio();
-        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-        buttons.Controls.AddRange(new Control[] {start, refresh, stop});
-        layout.Controls.Add(buttons, 0, 6);
-        layout.SetColumnSpan(buttons, 2);
-        viewport.Controls.Add(layout, 0, 1);
-        Controls.Add(viewport);
         Shown += async (s,e) => await CheckAgain();
         refresh.Click += async (s,e) => await CheckAgain();
         start.Click += async (s,e) => await CheckAgain();
@@ -144,6 +98,7 @@ internal partial class Launcher : Form
         var assembly = Assembly.GetExecutingAssembly();
         foreach (var name in assembly.GetManifestResourceNames())
         {
+            if (name == "Avatar.png") continue;
             var path = Path.Combine(bundle, name.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             using (var input = assembly.GetManifestResourceStream(name))
@@ -289,5 +244,13 @@ internal partial class Launcher : Form
             using (var r=new StreamReader(response.GetResponseStream())) return json.DeserializeObject(r.ReadToEnd());
         });
     }
-    [STAThread] static void Main() { Application.EnableVisualStyles(); Application.Run(new Launcher()); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+
+    [STAThread] static void Main()
+    {
+        SetProcessDPIAware();
+        Application.EnableVisualStyles();
+        Application.Run(new Launcher());
+    }
 }
