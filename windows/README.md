@@ -7,6 +7,10 @@ to check that Ubuntu is using version 2. On a fresh PC, install Ubuntu with
 `wsl --install -d Ubuntu` from an administrator PowerShell, restart when prompted,
 and open Ubuntu once to create your Linux user. [WSL installation](https://learn.microsoft.com/en-us/windows/wsl/install) · [Docker Desktop WSL setup](https://docs.docker.com/desktop/features/wsl/) · [Ollama for Windows](https://docs.ollama.com/windows)
 
+**MSI setup.** Run `OpenMission-Windows-x64.msi`. The launcher starts Docker Compose inside Ubuntu, shows image download progress, and opens Studio in your Windows browser. Projects are saved in `~/.local/share/openmission-windows/workspace` in Ubuntu. Open OpenMission from Start to return to Studio.
+
+**ZIP setup.**
+
 1. Extract the entire ZIP into a folder.
 2. Open PowerShell in that folder and run:
 

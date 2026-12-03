@@ -74,6 +74,9 @@ install_linux() {
     echo "Run install inside the extracted Linux release bundle." >&2
     return 1
   }
+  if [[ -t 1 ]]; then
+    printf 'OpenMission %s\n' "$(sed -n 's/^OPENMISSION_VERSION=//p' "$root/.env.example")"
+  fi
   docker info >/dev/null || { echo "Start Docker Engine and grant your user access to its socket." >&2; return 1; }
   docker compose version >/dev/null || { echo "Install the Docker Compose v2 plugin." >&2; return 1; }
   if [[ ! -e $env_file ]]; then

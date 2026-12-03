@@ -253,9 +253,13 @@ struct LauncherView: View {
             case .problem:
                 Text("Setup needs attention").font(.title2)
                 ScrollView { Text(state.message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(minHeight: 60, maxHeight: 180)
                 Button("Check again") { Task { await state.check() } }
             }
-        }.padding(28).frame(width: 520).frame(minHeight: 260)
+        }
+        .frame(maxWidth: 464, alignment: .leading)
+        .padding(28)
+        .frame(minWidth: 520, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
         .task { await state.launch() }
         .task(id: state.page == .prerequisites) {
             while state.page == .prerequisites && !Task.isCancelled {
@@ -270,7 +274,9 @@ struct LauncherView: View {
 struct OpenMissionApp: App {
     @StateObject private var launcher = Launcher()
     var body: some Scene {
-        Window("OpenMission", id: "launcher") { LauncherView(state: launcher) }
-            .windowResizability(.contentSize)
+        let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        Window(Text(verbatim: release.map { "OpenMission \($0)" } ?? "OpenMission"), id: "launcher") { LauncherView(state: launcher) }
+            .defaultSize(width: 580, height: 360)
+            .windowResizability(.contentMinSize)
     }
 }

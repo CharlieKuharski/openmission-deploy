@@ -8,6 +8,7 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 cd "$stage"
 tr -d '\r' < "$repo/.env.example" > release.env
+printf "\nHERMES_GATEWAY_PORT=0\n" >> release.env
 cp "$repo/windows/Sources/Pilot/OpenMission.ico" .
 # Compile only against the Windows .NET Framework contract. Mono's runtime
 # assemblies expose extra overloads which compile locally but fail on Windows.
@@ -30,13 +31,11 @@ printf '[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n' "$version" 
 mcs -noconfig -nostdlib "${references[@]}" -target:winexe -platform:x64 -optimize+ -out:OpenMission.exe -win32icon:OpenMission.ico Version.cs \
     -resource:release.env,release.env \
     "-resource:$repo/compose.yaml,compose.yaml" \
-    "-resource:$repo/windows/Sources/Pilot/compose.native.yaml,compose.native.yaml" \
-    "-resource:$repo/windows/Sources/Pilot/check-runtime.sh,check-runtime.sh" \
     "-resource:$repo/windows/Sources/compose.windows.yaml,compose.windows.yaml" \
     "-resource:$repo/windows/Sources/start-wsl.sh,start-wsl.sh" \
     "-resource:$repo/searxng/settings.yml,searxng/settings.yml" \
     "-resource:$repo/LICENSE,LICENSE" "-resource:$repo/NOTICE,NOTICE" \
-    "$repo/windows/Sources/Pilot/Launcher.cs" "$repo/windows/Sources/Pilot/Prerequisites.cs" "$repo/windows/Sources/Pilot/WindowsRuntime.cs"
+    "$repo/windows/Sources/Pilot/Launcher.cs" "$repo/windows/Sources/Pilot/Prerequisites.cs"
 wixl -a x64 -o OpenMission-Windows-x64.msi Installer.wxs
 # wixl leaves the file version empty even for a versioned executable.
 msibuild OpenMission-Windows-x64.msi -q "UPDATE File SET Version='$version.0' WHERE File='LauncherFile'"

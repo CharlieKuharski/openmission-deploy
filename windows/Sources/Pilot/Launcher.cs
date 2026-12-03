@@ -25,7 +25,6 @@ internal partial class Launcher : Form
     readonly Label[] messages = new Label[2];
     readonly LinkLabel[] links = new LinkLabel[2];
     bool ready, canStop, busy;
-    bool? useUbuntu;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly string bundle = Path.Combine(Path.GetTempPath(), "OpenMission-" + Guid.NewGuid().ToString("N"));
     const string FailedReady = "Studio did not report a healthy local URL.";
@@ -213,16 +212,9 @@ internal partial class Launcher : Form
 
     static async Task<string> Wsl(string args, int timeout, Action<string> onLine)
     {
-        string wsl = Path.Combine(Environment.SystemDirectory, "wsl.exe");
+        string wsl = WslExe;
         if (!File.Exists(wsl)) throw new Exception("Install WSL 2 and Ubuntu, then retry.");
         return await Tool(wsl, args, timeout, onLine: onLine);
-    }
-    static async Task<bool> HasPreviousApi(string docker, string directory)
-    {
-        if (File.Exists(Path.Combine(directory, ".env"))) return false;
-        string previous = await Tool(docker,
-            "ps -aq --filter label=com.docker.compose.project=openmission-windows --filter label=com.docker.compose.service=api --filter label=com.docker.compose.oneoff=False", 15000);
-        return !String.IsNullOrWhiteSpace(previous);
     }
     async Task Run(bool launch)
     {
@@ -233,36 +225,12 @@ internal partial class Launcher : Form
             string action = launch ? "start" : "stop";
             status.Text = launch ? "Starting OpenMission. Docker will pull any missing images…" : "Stopping OpenMission…";
             string report = launch ? await Task.Run(() => Hardware()) : "";
-            string url;
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenMission", "Runtime");
-            if (useUbuntu == null) {
-                // Volumes and one-off prepare containers can be left by failed installers.
-                // Only a regular API container identifies a previous installation.
-                if (!await HasPreviousApi(dockerCommand, directory)) {
-                    useUbuntu = false;
-                } else {
-                    var choice = MessageBox.Show(this,
-                        "Start the Windows installation with its own project storage? Your previous Ubuntu workspace stays on disk." +
-                        Environment.NewLine + Environment.NewLine +
-                        "Yes: use Windows.  No: use the previous Ubuntu installation.  Cancel: take no action.",
-                        Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
-                    if (choice == DialogResult.Cancel) {
-                        status.Text = "Setup canceled."; start.Visible = ready; return;
-                    }
-                    useUbuntu = choice == DialogResult.No;
-                }
-            }
-            if (useUbuntu.Value) {
-                status.Text = "Using the previous Ubuntu installation…";
-                string output = await Wsl("--distribution Ubuntu --cd \"" + bundle + "\" --exec env OPENMISSION_SHOW_IMAGE_PROGRESS=1 bash ./start-wsl.sh " + action + " " + report, 1200000, ReadUbuntuProgress);
-                var match = Regex.Match(output, @"(?m)^OpenMission \S+ is ready at (http://127\.0\.0\.1:[0-9]+)\s*$");
-                if (launch && !match.Success) throw new Exception(FailedReady);
-                url = match.Groups[1].Value;
-            } else {
-                status.Text = launch ? "Starting from Windows using Docker-managed storage…" : "Stopping the Windows installation…";
-                url = await new WindowsRuntime(dockerCommand, directory, "openmission-windows-native").Run(bundle, launch, report, ShowImageProgress);
-            }
+            status.Text = launch ? "Starting OpenMission in Ubuntu…" : "Stopping OpenMission…";
+            string output = await Wsl("--distribution Ubuntu --cd \"" + bundle + "\" --exec env OPENMISSION_DOCKER_CLI=docker OPENMISSION_SHOW_IMAGE_PROGRESS=1 bash ./start-wsl.sh " + action + " " + report, 1200000, ReadUbuntuProgress);
             if (launch) {
+                var match = Regex.Match(output, @"(?m)^OpenMission \S+ is ready at (http://127\.0\.0\.1:[0-9]+)\s*$");
+                if (!match.Success) throw new Exception(FailedReady);
+                string url = match.Groups[1].Value;
                 var health = await Request(url + "/api/health");
                 if ((string)health["status"] != "ok") throw new InvalidOperationException(FailedReady);
                 studio.Text = url;
@@ -277,8 +245,7 @@ internal partial class Launcher : Form
         } catch (Exception e) {
             start.Visible = ready;
             status.Text = "Setup needs attention. Correct the issue, then retry.";
-            var path = useUbuntu == true ? "Previous Ubuntu installation" : useUbuntu == false ? "Windows installation" : "Installation detection";
-            MessageBox.Show(this, path + Environment.NewLine + e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Ubuntu workspace" + Environment.NewLine + e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         } finally { imageProgress.Visible = false; SetBusy(false); }
     }
     static long Memory()

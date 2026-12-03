@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 internal partial class Launcher
@@ -36,10 +37,10 @@ internal partial class Launcher
         return null;
     }
 
-    static async Task<string> Probe(string exe, string arguments)
+    static async Task<string> Probe(string exe, string arguments, int timeout = 10000)
     {
         if (exe == null) return null;
-        try { return (await Tool(exe, arguments, 10000)).Trim(); }
+        try { return (await Tool(exe, arguments, timeout)).Trim(); }
         catch (Exception e) when (e is InvalidOperationException || e is Win32Exception || e is TimeoutException) { return null; }
     }
 
@@ -54,9 +55,27 @@ internal partial class Launcher
         var engine = await Probe(dockerCommand, "info --format {{.OSType}}");
         if (engine == null) return new Check("Open Docker Desktop and wait for its engine to start.");
         if (engine != "linux") return new Check("In Docker Desktop, switch to Linux containers.");
-        if (await Probe(dockerCommand, "compose version --short") == null)
-            return new Check("Docker Compose is unavailable. Check your Docker Desktop installation.", false, "Get Docker Desktop", DockerDownload);
-        return new Check("Ready", true);
+        return await CheckUbuntu();
+    }
+
+    static string WslExe { get { return Path.Combine(Environment.SystemDirectory, "wsl.exe"); } }
+    const string UbuntuExec = "--distribution Ubuntu --exec ";
+
+    async Task<Check> CheckUbuntu()
+    {
+        string distros = await Probe(WslExe, "--list --verbose", 60000) ?? "";
+        Match ubuntu = Regex.Match(distros, @"^[ \t*]*Ubuntu[ \t]+[^\r\n]*?[ \t]+([12])[ \t]*\r?$",
+            RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        if (!ubuntu.Success)
+            return new Check("Install Ubuntu using wsl --install -d Ubuntu in administrator PowerShell. Open Ubuntu once to finish setup, then choose Check again.");
+        if (ubuntu.Groups[1].Value != "2")
+            return new Check("In PowerShell run wsl --set-version Ubuntu 2, then choose Check again.");
+        string engine = await Probe(WslExe, UbuntuExec + "docker info --format {{.ID}}", 60000);
+        if (String.IsNullOrWhiteSpace(engine) || engine != await Probe(dockerCommand, "info --format {{.ID}}"))
+            return new Check("In Docker Desktop, open Settings → Resources → WSL Integration. Enable Ubuntu, apply the change, then choose Check again.");
+        if (await Probe(WslExe, UbuntuExec + "docker compose version --short", 60000) == null)
+            return new Check("Docker Compose is unavailable in Ubuntu. Check Docker Desktop’s WSL integration for Ubuntu, then choose Check again.");
+        return new Check("Ready · Ubuntu (WSL 2)", true);
     }
 
     internal static Check OllamaState(bool responding, bool installed)
