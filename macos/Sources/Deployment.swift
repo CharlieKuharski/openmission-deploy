@@ -148,7 +148,6 @@ struct Deployment {
     func compose(_ docker: LocalDocker, _ args: [String], update: (@Sendable (String) -> Void)? = nil) async throws {
         let keys = ["OPENMISSION_UI_PORT", "OPENMISSION_API_PORT", "HERMES_GATEWAY_PORT", "HERMES_DASHBOARD_PORT"]
         var env = Dictionary(uniqueKeysWithValues: zip(keys, ports.map(String.init)))
-        env["OPENMISSION_MAC_UPDATER"] = "1"
         env["COMPOSE_PROJECT_NAME"] = name
         env["OPENMISSION_HOST_WORKSPACE_ROOT"] = root.appendingPathComponent("workspace").path
         env["OPENMISSION_DATA_ROOT"] = root.appendingPathComponent("data").path

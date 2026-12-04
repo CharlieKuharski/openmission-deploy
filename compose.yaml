@@ -14,7 +14,8 @@ services:
       - ${OPENMISSION_DATA_ROOT:-${PWD}/data}:/data
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      OPENMISSION_MAC_UPDATER: ${OPENMISSION_MAC_UPDATER:-0}
+      OPENMISSION_UPDATE_MANAGER_IMAGE: ${OPENMISSION_UPDATE_MANAGER_IMAGE:-charliekuharski/om-update-manager@sha256:dff1a2f39ef95d08b9f00eec75fa7c1ad6bcbda2dd0f0afe8e8d35f400ad4769}
+      OPENMISSION_UPDATE_DIR: ${OPENMISSION_UPDATE_DIR:-}
       OPENMISSION_API_ADDR: ":8080"
       OPENMISSION_HOST_OS: ${OPENMISSION_HOST_OS:-}
       OPENMISSION_VERSION: ${OPENMISSION_VERSION:?OPENMISSION_VERSION is required}

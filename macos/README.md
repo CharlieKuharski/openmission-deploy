@@ -13,7 +13,7 @@ Open `macos/build/OpenMission.dmg` and drag the app to Applications. The copy at
 
 ## Studio runtime updates
 
-Setup installs a per-user OpenMission update service in Application Support and registers it with macOS. The service runs independently after the setup window closes. Studio shows download progress for a compatible runtime release and offers **Restart to update** when its Docker images are ready. Choosing **Later** keeps the current containers running. During an approved restart, the service checks the new runtime version and restores the previous configuration if verification fails.
+OpenMission manages runtime updates from Studio. Use the refresh icon beside Version to check for a newer release. The update manager prepares its images and offers **Restart to update**. It exits after each completed operation.
 
 ## Verify against a local installation
 

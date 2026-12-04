@@ -76,10 +76,6 @@ final class Launcher: ObservableObject {
             }
             if let docker, available.contains(.docker) {
                 let stacks = try await docker.installations(managedName: deployment.name)
-                if FileManager.default.fileExists(atPath: deployment.root.appendingPathComponent(".runtime-rollback").path) {
-                    try await UpdateServiceRegistration.ensureRunning(for: deployment)
-                    throw SetupError("OpenMission is recovering a runtime update. Check again shortly.")
-                }
                 let owned = stacks.filter { $0.name == deployment.name && $0.directory == deployment.root.path }
                 for ui in stacks.filter({ $0.service == "ui" }) {
                     if let (url, _) = await docker.verifiedUI(ui) {
@@ -88,7 +84,7 @@ final class Launcher: ObservableObject {
                             if !settings.setupCompleted || FileManager.default.fileExists(atPath: deployment.pending.path) { continue }
                             await collectProfile()
                             hardwareWarning = await deployment.refreshProfile(docker, profile: profile)
-                            await enableRuntimeUpdates()
+
                         }
                         open(url)
                         return
@@ -124,11 +120,6 @@ final class Launcher: ObservableObject {
             message = ""
             page = .models
         } catch { fail(error) }
-    }
-
-    private func enableRuntimeUpdates() async {
-        do { try await UpdateServiceRegistration.ensureRunning(for: deployment) }
-        catch { hardwareWarning = "OpenMission update service could not start: " + error.localizedDescription }
     }
 
     func open(_ url: URL) {
@@ -195,7 +186,7 @@ final class Launcher: ObservableObject {
                 try await LocalAPI(base: deployment.ui).configure(selection) { self.message = $0 }
             }
             try deployment.finish()
-            await enableRuntimeUpdates()
+
             open(deployment.ui)
         } catch { fail(error) }
     }

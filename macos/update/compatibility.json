@@ -1,4 +1,6 @@
 {
   "minimumLauncherProtocol": 1,
-  "rollbackCompatibleFrom": []
+  "rollbackCompatibleFrom": [
+    "0.1.8"
+  ]
 }
