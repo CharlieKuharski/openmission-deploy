@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="A1FE8D28-21A7-4FEF-82D6-36DC1A87D6ED" Name="OpenMission" Language="1033" Version="0.1.18" Manufacturer="Kahashima" UpgradeCode="CE980F4B-F414-452A-9286-FEC4829371FE">
+  <Product Id="8BB605F3-1961-4C4B-8258-FB52D90A9952" Name="OpenMission" Language="1033" Version="0.1.19" Manufacturer="Kahashima" UpgradeCode="CE980F4B-F414-452A-9286-FEC4829371FE">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
     <MajorUpgrade DowngradeErrorMessage="A newer OpenMission launcher is installed."/>
     <Icon Id="OpenMission.ico" SourceFile="OpenMission.ico"/>

@@ -17,7 +17,7 @@ enum Prerequisite: String, CaseIterable, Identifiable {
 
 @MainActor
 final class Launcher: ObservableObject {
-    enum Page { case checking, prerequisites, models, resume, update, working, open, problem }
+    enum Page { case checking, prerequisites, models, resume, working, open, problem }
     @Published var page: Page = .checking
     @Published var message = "Checking this Mac…"
     @Published var ready = Set<Prerequisite>()
@@ -78,24 +78,13 @@ final class Launcher: ObservableObject {
                 let stacks = try await docker.installations(managedName: deployment.name)
                 let owned = stacks.filter { $0.name == deployment.name && $0.directory == deployment.root.path }
                 for ui in stacks.filter({ $0.service == "ui" }) {
-                    if let (url, version) = await docker.verifiedUI(ui) {
-                        let target = try deployment.bundledVersion()
-                        if version != target {
-                            guard ui.name == deployment.name && ui.directory == deployment.root.path else {
-                                throw SetupError("Studio \(version) is running from the separate Compose project “\(ui.name)” in \(ui.directory). Update that deployment to use \(target).")
-                            }
-                            guard version.compare(target, options: .numeric) == .orderedAscending else {
-                                throw SetupError("This installer contains \(target). Your installation reports \(version). Use the matching or a newer installer.")
-                            }
-                            message = "Update OpenMission from \(version) to \(target)? This restarts Studio. Finish or cancel active builds first."
-                            page = .update
-                            return
-                        }
+                    if let (url, _) = await docker.verifiedUI(ui) {
                         if ui.name == deployment.name && ui.directory == deployment.root.path {
                             let settings: ModelSettings = try await LocalAPI(base: url).request("api/settings/models")
                             if !settings.setupCompleted || FileManager.default.fileExists(atPath: deployment.pending.path) { continue }
                             await collectProfile()
                             hardwareWarning = await deployment.refreshProfile(docker, profile: profile)
+
                         }
                         open(url)
                         return
@@ -168,8 +157,7 @@ final class Launcher: ObservableObject {
     }
 
     func start() async {
-        let updating = page == .update
-        let resuming = page == .resume || updating
+        let resuming = page == .resume
         guard (resuming || page == .models), let docker else { return }
         do {
             let selection = resuming ? nil : try pair.normalized()
@@ -192,12 +180,13 @@ final class Launcher: ObservableObject {
             else { throw SetupError("Another installation appeared. Check again to open it.") }
             if !containers.contains(where: { $0.name == deployment.name }) { try deployment.checkAvailablePorts() }
             if let selection { try deployment.initialize(selection) }
-            hardwareWarning = try await deployment.start(docker, profile: profile, updating: updating) { line in Task { @MainActor in self.message = line } }
+            hardwareWarning = try await deployment.start(docker, profile: profile) { line in Task { @MainActor in self.message = line } }
             if let selection {
                 message = "Checking selected models…"
                 try await LocalAPI(base: deployment.ui).configure(selection) { self.message = $0 }
             }
             try deployment.finish()
+
             open(deployment.ui)
         } catch { fail(error) }
     }
@@ -256,10 +245,6 @@ struct LauncherView: View {
                         .buttonStyle(.borderedProminent).disabled((try? state.pair.normalized()) == nil)
                     if !state.customizing { Button("Choose different models") { state.customizing = true } }
                 }
-            case .update:
-                Text("Update available").font(.title2)
-                Text(state.message)
-                Button("Update OpenMission") { Task { await state.start() } }.buttonStyle(.borderedProminent)
             case .resume:
                 Text("Your OpenMission installation is stopped.").font(.title2)
                 Text("Start its services and open your projects.")

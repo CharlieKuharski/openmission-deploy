@@ -37,10 +37,17 @@ enum SetupChecks {
         let original = "OPENMISSION_VERSION=old\nOPENMISSION_CHAT_MODEL=custom:tag\nHERMES_API_KEY=keep\n"
         let env = fixture.appendingPathComponent(".env")
         try Data(original.utf8).write(to: env)
-        try Deployment(root: fixture, resources: resources).updateStoppedRelease()
-        let updated = try String(contentsOf: env, encoding: .utf8)
-        precondition(updated == original.replacingOccurrences(of: "=old", with: "=new"))
         let deployment = Deployment(root: fixture, resources: resources)
+        let shippedConfig = resources.appendingPathComponent("searxng")
+        try FileManager.default.createDirectory(at: shippedConfig, withIntermediateDirectories: true)
+        try Data().write(to: shippedConfig.appendingPathComponent("settings.yml"))
+        let savedCompose = fixture.appendingPathComponent("compose.yaml")
+        try Data("# installed compose".utf8).write(to: savedCompose)
+        try deployment.initialize(pair)
+        let version = try deployment.installedVersion()
+        let savedEnv = try String(contentsOf: env, encoding: .utf8)
+        let compose = try String(contentsOf: savedCompose, encoding: .utf8)
+        precondition(version == "old" && savedEnv == original && compose == "# installed compose")
         let old = "charliekuharski/openmission:0.1.5"
         func stack(_ service: String, _ image: String, _ name: String = "openmission-mac", _ dir: String? = nil) -> LocalDocker.Stack {
             .init(name: name, service: service, state: "running", container: "fixture", directory: dir ?? fixture.path, image: image)
