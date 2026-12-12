@@ -1,5 +1,6 @@
 """Publish a runtime-only Compose recipe from the exact tagged installer source."""
 import hashlib
+from compatibility import verified_sources
 import json
 from pathlib import Path
 import re
@@ -30,5 +31,7 @@ def pin(match):
 compose = re.sub(r"^    image: (.+)$", pin, (root / "compose.yaml").read_text(), flags=re.M)
 if not refs or len(refs) != len(re.findall(r"^ +image:", compose, flags=re.M)):
     raise ValueError("Every Compose image must have a pinned release reference")
+api = next(ref for ref in refs if ref.startswith("charliekuharski/openmission:"))
+policy["rollbackCompatibleFrom"] = verified_sources(policy.pop("minimumRuntime"), version, api)
 Path(output).write_text(json.dumps(dict(policy, version=version, compose=compose, images=refs,
                                         sha256=hashlib.sha256(compose.encode()).hexdigest())))
