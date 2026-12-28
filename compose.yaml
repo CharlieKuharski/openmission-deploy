@@ -115,7 +115,7 @@ services:
     restart: unless-stopped
 
   playwright-mcp:
-    image: mcr.microsoft.com/playwright/mcp:v0.0.83@sha256:690763cbb437ee7233f538a953bb5390bf03791eb5c965b471e59d17a6132fcb
+    image: mcr.microsoft.com/playwright/mcp:v0.0.88@sha256:e2b408bd18452f9fcdbdda0d00c8377c430aaa6525cdc647e06557e4ec240fd3
     command:
       - --headless
       - --browser
@@ -130,13 +130,13 @@ services:
     restart: unless-stopped
 
   searxng:
-    image: docker.io/searxng/searxng@sha256:ad273460b12390ab1ad9c6ea630dafed39045ab0b9096a85ca31f5246517c670
+    image: docker.io/searxng/searxng@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
     restart: unless-stopped
 
   browserless:
-    image: ghcr.io/browserless/chromium:v2.57.0@sha256:6bac628b3d8293f8fb251d3a6b63030dfc5a1cb0c7e5c39abe5efd8f4b25360b
+    image: ghcr.io/browserless/chromium:v2.68.0@sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4
     environment:
       TOKEN: ${BROWSERLESS_TOKEN:?BROWSERLESS_TOKEN is required}
       CONNECTION_TIMEOUT: "60000"
